@@ -144,7 +144,9 @@ pub fn draw_ground(mut p: Pen, r: Ramp, w: World) {
     p.rect(r.x, ry - rh * 0.44, r.w, 1.5, 0xe9e4d4b0)
     p.rect(r.x, ry + rh * 0.44 - 1.5, r.w, 1.5, 0xe9e4d4b0)
     let n = (r.w / 34.0).to_u64()
-    for i in 4..n { p.rect(r.x + i.to_f64() * 34.0, ry - 1.0, 18.0, 2.0, 0xe9e4d4d0) }
+    // The centreline starts clear of the runway number, however wide the screen is.
+    let first = ((r.w * 0.105 + 24.0) / 34.0).to_u64() + 1
+    for i in first..n { p.rect(r.x + i.to_f64() * 34.0, ry - 1.0, 18.0, 2.0, 0xe9e4d4d0) }
     for i in 0..5u64 { p.rect(r.x + r.w * 0.02, ry - rh * 0.34 + i.to_f64() * rh * 0.155, r.w * 0.035, rh * 0.07, 0xe9e4d4d0) }
     p.turn(r.x + r.w * 0.105, ry, 1.0, 1.5708)
     p.say("09", 0.0, 5.0, std.f64.min(rh * 0.42, 20.0), .Display, .Centre, 40.0, 0xe9e4d4d0)
@@ -153,7 +155,7 @@ pub fn draw_ground(mut p: Pen, r: Ramp, w: World) {
     // Taxiway and its links.
     let ty = r.taxiway()
     p.rect(r.x, ty - r.h * 0.026, r.w, r.h * 0.052, 0x565f66ff)
-    p.rect(r.x + r.w * 0.03, ry, r.w * 0.04, ty - ry, 0x565f66ff)
+    p.rect(r.x + r.w * 0.03, ry + rh * 0.5, r.w * 0.04, ty - ry - rh * 0.5, 0x565f66ff)
     p.rect(r.x + r.w * 0.93, ry + rh * 0.5, r.w * 0.04, ty - ry - rh * 0.5, 0x565f66ff)
     p.rect(r.x, ty - 0.8, r.w, 1.6, 0xe8c23aff)
     // Ramp.
