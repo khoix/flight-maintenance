@@ -1,0 +1,1070 @@
+/// The interface: aircraft forms on manila paper over a dark flightline.
+namespace prosuper
+
+@derive(Copy, Eq)
+priv enum Look { Go, Solid, Quiet, Red }
+
+pub fn Game.paint(mut g: Game) {
+    g.pen.clear()
+    g.view.scroll_max = 0.0
+    g.pen.rect(0.0, 0.0, g.view.w, g.view.h, INK)
+    if g.view.title { g.page_title() } else {
+        match g.world.stage {
+            .Plan => { g.page_plan() }
+            .Brief => { g.page_brief() }
+            .Shift => { g.page_shift() }
+            .Turnover => { g.page_turnover() }
+            .Report => { g.page_report() }
+        }
+        if g.world.stage != Stage.Shift { g.over_page() }
+        if g.world.stage != Stage.Shift { g.paint_notes(10.0, g.view.h - 86.0 - g.view.notes.len().to_f64() * 36.0, std.f64.min(g.view.w - 20.0, 420.0)) }
+    }
+    g.view.scroll = std.f64.clamp(g.view.scroll, 0.0, std.f64.max(g.view.scroll_max, 0.0))
+    if g.view.quiet < 2 { for s in g.view.sounds { g.pen.sound(s) } }
+    g.view.sounds.clear()
+    for s in g.view.spoken { g.pen.announce(s) }
+    g.view.spoken.clear()
+    g.hits.clear()
+    for h in g.pen.hits { g.hits.push(h) }
+}
+
+const LATE_INK: u32 = 0xa8381fff
+
+// ── Pieces ──────────────────────────────────────────────────────────────────────────────────────
+
+priv fn Game.button(mut g: Game, x: f64, y: f64, w: f64, h: f64, label: str, small: str, act: Act, look: Look, on: bool) {
+    let back = match look { .Go => BELT, .Solid => INK, .Quiet => 0xe3d8bcff, .Red => REDX }
+    let ink = match look { .Go | .Quiet => INK, _ => CREAM }
+    let b = if on { back } else { 0xddd4beff }
+    let i = if on { ink } else { 0x767467ff }
+    if look == Look.Go && on { g.pen.round(x, y + 2.0, w, h, 9.0, 0x7f9414ff) }
+    g.pen.round(x, y, w, h, 9.0, b)
+    if small.is_empty() { g.pen.say(label, x + w * 0.5, y + h * 0.5 + 5.5, 16.0, .Bold, .Centre, w - 12.0, i) } else {
+        g.pen.say(label, x + w * 0.5, y + h * 0.5 - 1.5, 15.5, .Bold, .Centre, w - 10.0, i)
+        g.pen.say(small, x + w * 0.5, y + h * 0.5 + 14.0, 13.0, .Body, .Centre, w - 10.0, i)
+    }
+    if on { g.pen.hit(x, y, w, h, act) }
+}
+
+priv fn Game.cross(mut g: Game, x: f64, y: f64, act: Act) {
+    g.pen.line(x - 6.0, y - 6.0, x + 6.0, y + 6.0, 2.6, DIM)
+    g.pen.line(x + 6.0, y - 6.0, x - 6.0, y + 6.0, 2.6, DIM)
+    g.pen.hit(x - 24.0, y - 24.0, 46.0, 46.0, act)
+}
+
+/// A sheet of the forms: title block, red rule, and a body that scrolls. Answers the body's left,
+/// top and width. Call `end_sheet` after drawing `tall` of content.
+priv fn Game.begin_sheet(mut g: Game, x: f64, y: f64, w: f64, h: f64, title: str, sub: str, tall: f64, close: bool) -> (f64, f64, f64) {
+    g.pen.round(x, y + 3.0, w, h, 12.0, 0x00000050)
+    g.pen.round(x, y, w, h, 12.0, PAPER)
+    g.pen.hit(x, y, w, h, .Nothing)
+    g.pen.say(title, x + 14.0, y + 30.0, 23.0, .Display, .Left, w - 60.0, INK)
+    g.pen.say(sub, x + 14.0, y + 50.0, 14.5, .Bold, .Left, w - 28.0, DIM)
+    g.pen.rect(x, y + 60.0, w, 2.0, REDX)
+    if close { g.cross(x + w - 24.0, y + 24.0, .Close) }
+    let room = h - 64.0
+    g.view.scroll_max = std.f64.max(tall - room, 0.0)
+    g.view.scroll = std.f64.min(g.view.scroll, g.view.scroll_max)
+    g.pen.clip(x, y + 62.0, w, room)
+    g.pen.top = y + 62.0
+    g.pen.low = y + 62.0 + room
+    (x + 14.0, y + 72.0 - g.view.scroll, w - 28.0)
+}
+priv fn Game.end_sheet(mut g: Game, x: f64, y: f64, w: f64, h: f64) {
+    g.pen.pop()
+    g.pen.top = -9999.0
+    g.pen.low = 9999.0
+    if g.view.scroll_max <= 0.0 { return }
+    let room = h - 72.0
+    let bar = std.f64.max(room * room / (room + g.view.scroll_max), 26.0)
+    g.pen.round(x + w - 6.0, y + 66.0 + (room - bar) * g.view.scroll / g.view.scroll_max, 3.5, bar, 1.7, 0xa89c7eff)
+}
+
+/// A full page for planning and reports, with room for buttons at the foot.
+priv fn Game.begin_page(mut g: Game, title: str, sub: str, tall: f64) -> (f64, f64, f64) {
+    let w = std.f64.min(g.view.w - 12.0, 760.0)
+    g.begin_sheet((g.view.w - w) * 0.5, 6.0, w, g.view.h - 82.0, title, sub, tall, false)
+}
+priv fn Game.end_page(mut g: Game) -> (f64, f64, f64) {
+    let w = std.f64.min(g.view.w - 12.0, 760.0)
+    let x = (g.view.w - w) * 0.5
+    g.end_sheet(x, 6.0, w, g.view.h - 82.0)
+    g.cog(x + w - 24.0, 30.0)
+    (x, g.view.h - 66.0, w)
+}
+priv fn Game.cog(mut g: Game, x: f64, y: f64) {
+    for i in 0..3u64 { g.pen.round(x - 10.0, y - 8.0 + i.to_f64() * 6.5, 20.0, 3.2, 1.6, DIM) }
+    g.pen.hit(x - 24.0, y - 24.0, 48.0, 46.0, .Show(Panel.Menu))
+}
+
+/// Panels that can open over a planning page.
+priv fn Game.over_page(mut g: Game) {
+    if g.view.panel == Panel.Closed { return }
+    let kept = g.view.scroll_max
+    g.pen.rect(0.0, 0.0, g.view.w, g.view.h, 0x101820b0)
+    g.pen.hit(0.0, 0.0, g.view.w, g.view.h, .Close)
+    let w = std.f64.min(g.view.w - 20.0, 420.0)
+    g.paint_panel((g.view.w - w) * 0.5, 20.0, w, g.view.h - 40.0, true)
+    let _ = kept
+}
+
+priv fn Game.paint_notes(mut g: Game, x: f64, y: f64, w: f64) {
+    let ny = y
+    for n in g.view.notes {
+        let a = std.f64.clamp(n.left * 2.5, 0.0, 1.0)
+        let c = match n.tone { .Plain => 0x34424eff, .Good => GOOD, .Bad => 0xa82318ff }
+        g.pen.round(x, ny, w, 32.0, 8.0, fade(c, a * 0.96))
+        g.pen.say(n.text, x + 12.0, ny + 21.0, 15.0, .Bold, .Left, w - 24.0, fade(0xffffffff, a))
+        if n.panel != Panel.Closed { g.pen.hit(x, ny, w, 32.0, .Show(n.panel)) }
+        ny += 36.0
+    }
+}
+
+// ── Title ───────────────────────────────────────────────────────────────────────────────────────
+
+priv fn Game.page_title(mut g: Game) {
+    let (vw, vh) = (g.view.w, g.view.h)
+    let r = Ramp.fit(0.0, 0.0, vw, vh)
+    draw_ground(mut g.pen, r, g.world)
+    for t in 0..FLEET {
+        let (x, y) = r.spot(t)
+        draw_jet(mut g.pen, g.world.tails[t], x, y, r.size(), 0.0, 0.0, 0.0)
+    }
+    let roll = std.f64.rem_euclid(g.view.clock, 7.0) / 1.9
+    if roll < 1.0 {
+        let k = std.f64.max(roll - 0.6, 0.0)
+        draw_jet(mut g.pen, g.world.tails[0], vw * 0.05 + vw * 1.15 * roll * roll, r.runway() - k * 60.0, r.size() * (1.0 + k * 0.7), 1.5708, k * 2.5, 0.9)
+    }
+    g.pen.rect(0.0, 0.0, vw, vh, 0x101c3c80)
+    let w = std.f64.min(vw - 28.0, 430.0)
+    let h = 432.0
+    let x = (vw - w) * 0.5
+    let y = std.f64.max((vh - h) * 0.55, 6.0)
+    g.pen.round(x, y + 4.0, w, h, 14.0, 0x00000060)
+    g.pen.round(x, y, w, h, 14.0, PAPER)
+    g.pen.say("Pro Super", x + w * 0.5, y + 58.0, 47.0, .Display, .Centre, w - 40.0, INK)
+    g.pen.rect(x + 24.0, y + 74.0, w - 48.0, 3.0, REDX)
+    g.pen.say("A symphony of small miracles, every day", x + w * 0.5, y + 98.0, 16.5, .Bold, .Centre, w - 32.0, INK)
+    let lines: [str; 3] = [
+        "Plan the month: turn patterns, spares and scheduled maintenance.",
+        "Run the line: send the right people and gear, and answer the radio.",
+        "Make every takeoff time. A jet you cannot deliver is an MND.",
+    ]
+    for i in 0..3u64 {
+        let ly = y + 128.0 + i.to_f64() * 44.0
+        g.pen.circle(x + 34.0, ly, 11.0, HUES[[6u64, 0, 2][i]])
+        g.pen.say("${i + 1}", x + 34.0, ly + 5.0, 15.0, .Bold, .Centre, 20.0, INK)
+        g.pen.para(lines[i], x + 56.0, ly - 2.0, w - 78.0, 15.5, 18.0, INK)
+    }
+    g.pen.say("How long is your month?", x + 20.0, y + 268.0, 15.0, .Bold, .Left, w - 40.0, DIM)
+    let bw = (w - 56.0) / 3.0
+    let sizes: [(str, i64); 3] = [("One week", 5), ("Two weeks", 10), ("Four weeks", 20)]
+    for i in 0..3u64 {
+        let (name, days) = sizes[i]
+        g.button(x + 20.0 + i.to_f64() * (bw + 8.0), y + 278.0, bw, 56.0, name, "${(days.to_f64() * PER_DAY + 0.5).to_u64()} sorties", .Begin(days), if i == 1 { .Go } else { .Solid }, true)
+    }
+    g.pen.para("A game about a fictional F-16 squadron, with shortened times. It is not training or guidance for real aircraft.", x + 20.0, y + 364.0, w - 40.0, 14.0, 18.0, DIM)
+}
+
+// ── Planning ────────────────────────────────────────────────────────────────────────────────────
+
+priv fn Fit.short(f: Fit) -> str { match f { .Clean => "Clean", .Air => "A/A", .Ground => "A/G" } }
+
+priv fn Game.figure(mut g: Game, x: f64, y: f64, w: f64, value: str, label: str, c: u32) {
+    g.pen.say(value, x + w * 0.5, y + 25.0, 26.0, .Display, .Centre, w - 4.0, c)
+    g.pen.say(label, x + w * 0.5, y + 43.0, 13.5, .Bold, .Centre, w - 2.0, DIM)
+}
+
+priv fn Game.stepper(mut g: Game, x: f64, y: f64, w: f64, label: str, value: str, less: Act, more: Act) {
+    g.pen.say(label, x + w * 0.5, y + 12.0, 13.5, .Bold, .Centre, w, DIM)
+    let b = std.f64.min(44.0, w * 0.36)
+    g.pen.round(x, y + 18.0, w, 42.0, 9.0, 0xe3d8bcff)
+    g.pen.rect(x + b * 0.5 - 7.0, y + 37.5, 14.0, 3.0, INK)
+    g.pen.rect(x + w - b * 0.5 - 7.0, y + 37.5, 14.0, 3.0, INK)
+    g.pen.rect(x + w - b * 0.5 - 1.5, y + 32.0, 3.0, 14.0, INK)
+    g.pen.say(value, x + w * 0.5, y + 47.0, 21.0, .Display, .Centre, w - b * 2.0, INK)
+    g.pen.hit(x, y + 16.0, w * 0.5, 46.0, less)
+    g.pen.hit(x + w * 0.5, y + 16.0, w * 0.5, 46.0, more)
+}
+
+priv fn Game.page_plan(mut g: Game) {
+    let w0 = std.f64.min(g.view.w - 12.0, 760.0) - 28.0
+    let rows = (g.world.days + 4) / 5
+    let two = w0 > 600.0
+    let cell = 62.0
+    let list = [d for d in g.world.dues]
+    let due_rows = if two { (list.len() + 1) / 2 } else { list.len() }
+    let tall = 90.0 + rows.to_f64() * (cell + 6.0) + 210.0 + (if two { 0.0 } else { 70.0 }) + due_rows.to_f64() * 50.0 + 24.0
+    let (x, y0, w) = g.begin_page("Month plan", "You owe ${g.world.owed()} sorties in ${g.world.days - g.world.next_day() + 1} flying days", tall)
+    let y = y0
+    let need = g.world.to_schedule()
+    let have = g.world.scheduled()
+    let q = w / 4.0
+    g.figure(x, y, q, "${g.world.owed()}", "Contract left", INK)
+    g.figure(x + q, y, q, "${std.f64.round(attrition() * 100.0).to_u64()}%", "Attrition", INK)
+    g.figure(x + q * 2.0, y, q, "$need", "To schedule", INK)
+    g.figure(x + q * 3.0, y, q, "$have", "Scheduled", if have >= need { GOOD } else { REDX })
+    g.pen.say("${g.world.owed()} ÷ (1 − ${(attrition() * 100.0 + 0.5).to_u64()}%) = $need lines", x + w * 0.5, y + 66.0, 14.5, .Body, .Centre, w, INK)
+    y += 80.0
+    let cw = (w - 24.0) / 5.0
+    for d in 1..g.world.days + 1 {
+        let p = g.world.plan[(d - 1).to_u64()]
+        let cx = x + ((d - 1) % 5).to_f64() * (cw + 6.0)
+        let cy = y + ((d - 1) / 5).to_f64() * (cell + 6.0)
+        let past = d < g.world.next_day()
+        let tight = !past && p.most() + p.spares > g.world.can_field(d)
+        g.pen.round(cx, cy, cw, cell, 7.0, if past { 0xded5bfff } else if tight { 0xf5c9b8ff } else { 0xfffaf0ff })
+        g.pen.outline(cx, cy, cw, cell, 7.0, if d == g.view.chosen_day { 3.0 } else { 1.2 }, if d == g.view.chosen_day { INK } else { RULE })
+        g.pen.say("$d", cx + 7.0, cy + 16.0, 13.5, .Bold, .Left, 24.0, DIM)
+        sky_icon(mut g.pen, p.sky, cx + cw - 14.0, cy + 12.0, 9.0)
+        g.pen.say(p.pattern(), cx + cw * 0.5, cy + 37.0, 20.0, .Display, .Centre, cw - 6.0, if past { DIM } else { INK })
+        let docked = g.world.dock_count(d)
+        g.pen.say(p.fit.short(), cx + cw * 0.5, cy + 54.0, 13.0, .Bold, .Centre, cw - 30.0, match p.fit { .Ground => 0x3f6b3fff, .Air => 0x1c6797ff, _ => DIM })
+        for k in 0..docked { g.pen.rect(cx + 6.0 + k.to_f64() * 7.0, cy + cell - 11.0, 5.0, 6.0, DEEP[6]) }
+        if !past { g.pen.hit(cx, cy, cw, cell, .Day(d)) }
+    }
+    y += rows.to_f64() * (cell + 6.0) + 14.0
+
+    // The chosen day, with the fleet drawn as twelve blocks.
+    let day = std.num.clamp(g.view.chosen_day, g.world.next_day(), g.world.days)
+    g.view.chosen_day = day
+    let p = g.world.plan[(day - 1).to_u64()]
+    let mission = if p.fit == p.other { p.fit.label() } else { "${p.fit.label()}, last pair ${p.other.label().lower()}" }
+    g.pen.say("Day $day: $mission", x, y + 8.0, 16.0, .Bold, .Left, w, INK)
+    let bw = (w - 33.0) / 12.0
+    let docked = g.world.dock_count(day)
+    for i in 0..12i64 {
+        let c = if i < docked { DEEP[6] } else if i < docked + USUALLY_BROKEN { REDX } else if i < docked + USUALLY_BROKEN + p.most() { AMBER } else if i < docked + USUALLY_BROKEN + p.most() + p.spares { 0xa9c51fff } else { 0xe3d8bcff }
+        let bx = x + i.to_f64() * (bw + 3.0)
+        g.pen.round(bx, y + 17.0, bw, 26.0, 4.0, c)
+        g.pen.turn(bx + bw * 0.5, y + 31.0, std.f64.min(bw * 0.42, 10.0), 0.0)
+        g.pen.both([0.0, -1.0, 0.14, -0.2, 0.75, 0.4, 0.75, 0.55, 0.15, 0.55, 0.3, 0.9, 0.0, 0.8], 0xffffffb0)
+        g.pen.pop()
+    }
+    let over = docked + USUALLY_BROKEN + p.most() + p.spares - 12
+    let key = if over > 0 { "Short by $over jets" } else { "$docked in maintenance, $USUALLY_BROKEN usually broken, ${p.most()} flying, ${p.spares} spare" }
+    g.pen.say(key, x, y + 60.0, 14.0, .Bold, .Left, w, if over > 0 { REDX } else { DIM })
+    y += 70.0
+    let names: [str; 4] = ["First go", "Second go", "Third go", "Spares"]
+    let vals: [i64; 4] = [p.a, p.b, p.c, p.spares]
+    let per: u64 = if two { 4 } else { 2 }
+    let sw = (w - 8.0 * (per - 1).to_f64()) / per.to_f64()
+    for i in 0..4u64 { g.stepper(x + (i % per).to_f64() * (sw + 8.0), y + (i / per).to_f64() * 68.0, sw, names[i], "${vals[i]}", .Adjust { what: i, by: -1 }, .Adjust { what: i, by: 1 }) }
+    y += if two { 82.0 } else { 150.0 }
+
+    g.pen.say("Scheduled maintenance", x, y + 8.0, 16.0, .Bold, .Left, w, INK)
+    y += 18.0
+    let dw = if two { (w - 12.0) * 0.5 } else { w }
+    for i in 0..list.len() {
+        let d = list[i]
+        let dx = if two && i % 2 == 1 { x + dw + 12.0 } else { x }
+        let dy = y + (if two { i / 2 } else { i }).to_f64() * 50.0
+        let late = !d.done && (d.start == 0 || d.start + d.left - 1 > d.by)
+        g.pen.round(dx, dy, dw, 44.0, 8.0, if d.done { 0xded5bfff } else { 0xfffaf0ff })
+        g.pen.rect(dx, dy + 6.0, 4.0, 32.0, if d.done { GOOD } else if late { REDX } else { DEEP[6] })
+        g.pen.say("${g.num(d.tail)}  ${d.work.label()}", dx + 12.0, dy + 19.0, 15.5, .Bold, .Left, dw - 150.0, INK)
+        g.pen.say(if d.days > 1 { "${d.days} days, due by day ${d.by}" } else { "Due by day ${d.by}" }, dx + 12.0, dy + 36.0, 13.5, .Body, .Left, dw - 150.0, if late { REDX } else { DIM })
+        if d.done { g.pen.say("Done", dx + dw - 14.0, dy + 28.0, 15.0, .Bold, .Right, 80.0, GOOD) } else {
+            let ax = dx + dw - 132.0
+            g.pen.tri(ax + 14.0, dy + 22.0, ax + 26.0, dy + 14.0, ax + 26.0, dy + 30.0, INK)
+            g.pen.tri(ax + 118.0, dy + 22.0, ax + 106.0, dy + 14.0, ax + 106.0, dy + 30.0, INK)
+            g.pen.say(if d.start == 0 { "Unplanned" } else { "Day ${d.start}" }, ax + 66.0, dy + 27.0, 15.0, .Bold, .Centre, 70.0, if late { REDX } else { INK })
+            g.pen.hit(ax - 4.0, dy, 66.0, 44.0, .Slide { due: d.id, by: -1 })
+            g.pen.hit(ax + 66.0, dy, 66.0, 44.0, .Slide { due: d.id, by: 1 })
+        }
+    }
+    let (fx, fy, fw) = g.end_page()
+    let hw = (fw - 10.0) * 0.42
+    g.button(fx, fy + 4.0, hw, 52.0, "Draft it for me", "", .Draft, if have > 0 { .Quiet } else { .Go }, true)
+    let worry = if have == 0 { "Add some lines first" } else { g.world.plan_worry() ?? "Ready to print" }
+    g.button(fx + hw + 10.0, fy + 4.0, fw - hw - 10.0, 52.0, "Publish the schedule", worry, .Publish, .Go, have > 0)
+}
+
+// ── The morning ─────────────────────────────────────────────────────────────────────────────────
+
+priv fn Game.page_brief(mut g: Game) {
+    let p = g.world.plan[(g.world.day - 1).to_u64()]
+    let n = g.world.lines.len().to_f64()
+    let notes = std.num.min(g.world.night.len(), 6)
+    let spares = [t for t in 0..FLEET if g.world.tails[t].spare]
+    let docks = [t for t in 0..FLEET if g.world.tails[t].dock]
+    let tall = 150.0 + n * 46.0 + notes.to_f64() * 21.0 + (if notes > 0 { 30.0 } else { 0.0 })
+    let (x, y0, w) = g.begin_page("Day ${g.world.day} of ${g.world.days}", "${p.pattern()}, ${p.fit.label().lower()}. ${g.world.owed()} sorties still owed", tall)
+    let y = y0
+    sky_icon(mut g.pen, p.sky, x + 16.0, y + 14.0, 15.0)
+    let sky = match p.sky { .Clear => "Clear all day", .Cloud => "Low cloud. Expect some lines to cancel", .Storm => "Thunderstorms forecast. Lightning will stop the line" }
+    g.pen.say(sky, x + 40.0, y + 20.0, 15.5, .Bold, .Left, w - 40.0, INK)
+    y += 44.0
+    if notes > 0 {
+        g.pen.say("Overnight", x, y + 4.0, 16.0, .Bold, .Left, w, INK)
+        for i in 0..notes { g.pen.say(g.world.night[i], x + 4.0, y + 24.0 + i.to_f64() * 21.0, 14.5, .Body, .Left, w - 8.0, INK) }
+        y += 30.0 + notes.to_f64() * 21.0
+    }
+    g.pen.say("Lines", x, y + 4.0, 16.0, .Bold, .Left, w * 0.5, INK)
+    g.pen.say("Tap one to change its jet", x + w, y + 4.0, 14.0, .Body, .Right, w * 0.6, DIM)
+    y += 14.0
+    for l in g.world.lines {
+        g.pen.round(x, y, w, 41.0, 7.0, 0xfffaf0ff)
+        g.pen.say(hhmm(l.at), x + 10.0, y + 27.0, 18.0, .Display, .Left, 56.0, INK)
+        g.pen.say(l.called(), x + 72.0, y + 26.0, 15.5, .Bold, .Left, w * 0.26, INK)
+        if w > 480.0 { g.pen.say(l.fit.label(), x + 76.0 + w * 0.26, y + 26.0, 14.0, .Body, .Left, w * 0.27, DIM) }
+        if l.tail >= 0 {
+            let t = g.world.tails[l.tail.to_u64()]
+            g.pen.say("${t.num}", x + w - 12.0, y + 27.0, 19.0, .Display, .Right, 50.0, INK)
+            if t.fit != l.fit { g.pen.say("Reconfigure", x + w - 62.0, y + 26.0, 13.5, .Bold, .Right, 80.0, DEEP[2]) }
+        } else { g.pen.say("No jet", x + w - 12.0, y + 27.0, 16.0, .Bold, .Right, 70.0, REDX) }
+        g.pen.hit(x, y, w, 44.0, .Show(Panel.Swap(l.id)))
+        y += 46.0
+    }
+    let spare_text = if spares.len() == 0 { "No spare today" } else { "Spare: ${g.nums(spares)}" }
+    g.pen.say(spare_text, x, y + 18.0, 15.0, .Bold, .Left, w, INK)
+    if docks.len() > 0 { g.pen.say("In maintenance: ${g.nums(docks)}", x, y + 40.0, 15.0, .Bold, .Left, w, DEEP[6]) }
+    let (fx, fy, fw) = g.end_page()
+    let hw = (fw - 10.0) * 0.36
+    g.button(fx, fy + 4.0, hw, 52.0, "Change the plan", "", .Replan, .Quiet, true)
+    g.button(fx + hw + 10.0, fy + 4.0, fw - hw - 10.0, 52.0, "Start the shift", "0600", .StartShift, .Go, true)
+}
+
+priv fn Game.nums(g: Game, ts: Vec<u64>) -> str {
+    let out = ""
+    for t in ts { out = if out.is_empty() { "${g.num(t)}" } else { "$out, ${g.num(t)}" } }
+    out
+}
+
+// ── The shift ───────────────────────────────────────────────────────────────────────────────────
+
+priv fn Game.page_shift(mut g: Game) {
+    let (vw, vh) = (g.view.w, g.view.h)
+    let wide = g.view.wide()
+    let side = if wide { std.f64.clamp(vw * 0.42, 300.0, 384.0) } else { 0.0 }
+    let top = 112.0
+    let foot = if g.view.short() { 48.0 } else { 66.0 }
+    let mw = vw - side
+    let mh = vh - top - foot
+    let shown = if g.view.panel == Panel.Closed && wide { Panel.Radio } else { g.view.panel }
+    let sheet_h = if wide || shown == Panel.Closed { 0.0 } else { std.f64.min(std.f64.min(vh * 0.56, vh - 150.0), g.sheet_room(shown)) }
+
+    // Push the flightline up when a sheet would cover the chosen jet.
+    let r = Ramp.fit(0.0, top, mw, mh)
+    let want: f64 = 0.0
+    if shown is .Jet(t) {
+        let (_, sy) = r.spot(t)
+        let (_, ch) = r.cell()
+        want = std.f64.clamp(sy + ch * 0.62 - (vh - foot - sheet_h), 0.0, mh)
+    }
+    g.view.lift += (want - g.view.lift) * 0.16
+    let jolt = if g.view.calm { 0.0 } else { std.f64.sin(g.view.clock * 70.0) * g.view.shake * 2.4 }
+    g.pen.clip(0.0, top, mw, mh)
+    if g.view.score { g.paint_score(0.0, top, mw, mh) } else {
+        let ramp = Ramp { x: 0.0, y: top - g.view.lift + jolt, w: mw, h: mh, cols: r.cols, rows: r.rows }
+        g.pen.rect(0.0, top, mw, mh, 0x4a535bff)
+        draw_ground(mut g.pen, ramp, g.world)
+        let chosen: Option<u64> = match shown { .Jet(t) => .Some(t), _ => .None }
+        draw_fleet(mut g.pen, ramp, g.world, chosen, g.view.clock)
+        draw_people(mut g.pen, ramp, g.world, g.view.clock)
+        draw_crash(mut g.pen, ramp, g.world, g.view.clock, g.view.calm)
+        draw_storm(mut g.pen, ramp, g.world, g.view.clock, g.view.calm)
+        let (cw, ch) = ramp.cell()
+        g.pen.top = top
+        g.pen.low = top + mh
+        for t in 0..FLEET {
+            let (sx, sy) = ramp.spot(t)
+            g.pen.hit(sx - cw * 0.46, sy - ch * 0.44, cw * 0.96, ch * 0.98, .Pick(t))
+        }
+        g.pen.top = -9999.0
+        g.pen.low = 9999.0
+    }
+    if g.view.flash > 0.0 && !g.view.calm { g.pen.rect(0.0, top, mw, mh, fade(0xf2f7ffff, g.view.flash * 0.6)) }
+    g.pen.pop()
+    g.paint_top(mw)
+    g.paint_chips(mw)
+    g.paint_nav(mw, vh - foot)
+    let hint = g.coach()
+    // Messages sit over the shops, clear of the runway, unless a sheet is in the way.
+    let covered = !wide && shown != Panel.Closed
+    let ny = if covered { top + 8.0 } else { vh - foot - 6.0 - std.f64.max(g.view.notes.len().to_f64() * 36.0, 52.0) }
+    if g.view.notes.len() == 0 && !hint.is_empty() && shown == g.idle_panel() {
+        g.pen.round(10.0, ny, std.f64.min(mw - 20.0, 460.0), 48.0, 9.0, 0xd3f03ff2)
+        g.pen.para(hint, 22.0, ny + 20.0, std.f64.min(mw - 20.0, 460.0) - 24.0, 15.0, 18.0, INK)
+    }
+    g.paint_notes(10.0, ny, std.f64.min(mw - 20.0, 460.0))
+    if wide { g.paint_panel_as(shown, mw + 6.0, 6.0, side - 12.0, vh - 12.0) } else if shown != Panel.Closed {
+        g.paint_panel(6.0, vh - foot - sheet_h, vw - 12.0, sheet_h, false)
+    }
+}
+
+/// How tall a panel needs to be, so short lists do not cover the flightline.
+priv fn Game.sheet_room(g: Game, p: Panel) -> f64 {
+    match p {
+        .Jet(t) => {
+            let n: f64 = 0.0
+            for j in g.world.jobs { if j.tail == t { n += 1.0 } }
+            66.0 + 72.0 + std.f64.max(n, 1.5) * 56.0
+        }
+        .Swap(_) => 460.0,
+        _ => 9999.0,
+    }
+}
+
+priv fn Game.idle_panel(g: Game) -> Panel { if g.view.wide() && g.view.panel == Panel.Closed { .Radio } else { .Closed } }
+
+/// One line of advice while the first day finds its feet.
+priv fn Game.coach(g: Game) -> str {
+    if g.world.day > 1 { return "" }
+    let calls = g.calls().len()
+    if calls > 0 { return "A crew has stopped and is calling you. Open the radio to answer." }
+    let active: i64 = 0
+    for j in g.world.jobs { if j.state != State.Open { active += 1 } }
+    if active == 0 && g.world.clock < 420.0 { return "Tap a jet with a takeoff time, then send crews to its jobs." }
+    if g.world.flows() == 0 && g.world.clock < 440.0 { return "Give up to three jets to an expediter. They keep the standard jobs moving." }
+    for t in 0..FLEET {
+        if g.world.tails[t].released || !g.world.has_line(t) { continue }
+        for j in g.world.jobs { if j.tail == t && j.work == Work.Release && j.state == State.Open && g.world.blocked(j) is .None { return "${g.num(t)} is ready for your signature. Only you can sign the ER." } }
+    }
+    ""
+}
+
+priv fn Game.paint_top(mut g: Game, w: f64) {
+    g.pen.rect(0.0, 0.0, w, 112.0, INK)
+    g.pen.say(hhmm(g.world.clock), 12.0, 35.0, 29.0, .Display, .Left, 80.0, if g.world.storm { AMBER } else { BELT })
+    g.pen.say("Day ${g.world.day} of ${g.world.days}", 12.0, 53.0, 13.5, .Bold, .Left, 84.0, 0xb9c4ccff)
+    let p = g.world.plan[(g.world.day - 1).to_u64()]
+    sky_icon(mut g.pen, if g.world.storm { .Storm } else { p.sky }, 115.0, 25.0, 11.0)
+    let bx = 138.0
+    let stats = 150.0
+    let bw = w - bx - stats - 14.0
+    let have = g.world.flown()
+    g.pen.say("$have of ${g.world.contract} sorties", bx, 24.0, 15.5, .Bold, .Left, bw, CREAM)
+    g.pen.round(bx, 33.0, bw, 11.0, 5.0, 0x34424eff)
+    let fill = bw * std.f64.clamp(have.to_f64() / g.world.contract.to_f64(), 0.0, 1.0)
+    if fill > 5.0 { g.pen.round(bx, 33.0, fill, 11.0, 5.0, BELT) }
+    let t = g.world.today
+    let done: i64 = t.flown + t.mnd + t.weather + t.ops
+    g.pen.say("Today ${t.flown} of ${g.world.lines.len()}", bx, 58.0, 13.0, .Body, .Left, bw, 0xb9c4ccff)
+    let m = g.world.month
+    let mnd = m.mnd + t.mnd
+    let set = m.lines + done - m.weather - t.weather - m.ops - t.ops
+    let bad = mnd + m.late + t.late
+    let fse = if set > 0 { std.f64.clamp((set - bad).to_f64() / set.to_f64() * 100.0, 0.0, 100.0).to_u64() } else { 100 }
+    let mc = if t.seen > 0.0 { t.mc().to_u64() } else { 100 }
+    let figs: [(str, str, bool); 3] = [("$mc", "MC %", mc < 75), ("$fse", "FSE %", fse < 75), ("$mnd", "MND", mnd > 0)]
+    for i in 0..3u64 {
+        let (v, l, alarm) = figs[i]
+        let fx = w - stats - 4.0 + (i.to_f64() + 0.5) * 50.0
+        g.pen.say(v, fx, 32.0, 21.0, .Display, .Centre, 48.0, if alarm { 0xff8d72ff } else { CREAM })
+        g.pen.say(l, fx, 50.0, 13.0, .Bold, .Centre, 48.0, 0xb9c4ccff)
+    }
+}
+
+/// Today's lines as a strip of tabs, the next takeoff first.
+priv fn Game.paint_chips(mut g: Game, w: f64) {
+    let show: Vec<Line> = []
+    for l in g.world.lines { if l.fate == Fate.Set { show.push(l) } }
+    for l in g.world.lines { if l.fate == Fate.Flying { show.push(l) } }
+    let cw = 74.0
+    let most = ((w - 12.0) / (cw + 4.0)).to_u64()
+    if show.len() == 0 {
+        let q = std.f64.min(w - 20.0, 360.0)
+        if g.world.home { g.button(10.0, 64.0, q, 42.0, "End the shift", "", .EndShift, .Go, true) }
+        return
+    }
+    for i in 0..std.num.min(most, show.len()) {
+        let l = show[i]
+        let x = 8.0 + i.to_f64() * (cw + 4.0)
+        let soon = l.fate == Fate.Set && l.at - g.world.clock < 45.0
+        let (text, c) = g.line_state(l)
+        g.pen.round(x, 62.0, cw, 45.0, 7.0, 0x2a3843ff)
+        g.pen.rect(x + 4.0, 102.0, cw - 8.0, 3.0, c)
+        g.pen.say(if l.fate == Fate.Flying { "Up" } else { hhmm(l.at) }, x + 7.0, 79.0, 15.5, .Bold, .Left, 36.0, if soon { AMBER } else { CREAM })
+        g.pen.say(if l.tail >= 0 { "${g.num(l.tail.to_u64())}" } else { "None" }, x + cw - 7.0, 79.0, 14.5, .Body, .Right, 30.0, 0xb9c4ccff)
+        g.pen.say(text, x + cw * 0.5, 97.0, 13.5, .Bold, .Centre, cw - 8.0, c)
+        g.pen.hit(x, 60.0, cw + 4.0, 50.0, if l.tail >= 0 { .Show(Panel.Jet(l.tail.to_u64())) } else { .Show(Panel.Swap(l.id)) })
+    }
+}
+
+priv fn Game.line_state(g: Game, l: Line) -> (str, u32) {
+    if l.fate == Fate.Flying { return ("Flying", 0x7cc4eeff) }
+    if l.tail < 0 { return ("No jet", 0xff8d72ff) }
+    let t = l.tail.to_u64()
+    let x = g.world.tails[t]
+    // A jet with two lines shows its readiness on the next one only.
+    if g.world.line_of(t) is .Some(next) { if next.id != l.id { return ("Turns", 0x9fb0bcff) } }
+    match x.place {
+        .Spot => {}
+        .Air | .Roll => { return ("Up first", 0x7cc4eeff) }
+        .TaxiOut | .Ready => { return ("Taxi", BELT) }
+        _ => { return ("Landing", 0x7cc4eeff) }
+    }
+    if g.world.grounded(t) { return ("Red X", 0xff8d72ff) }
+    for j in g.world.jobs { if j.tail == t && j.work == Work.Launch && j.state != State.Open { return if j.state == State.Held { ("Red Ball", 0xff8d72ff) } else { ("Starting", BELT) } } }
+    if x.released { return ("ER signed", BELT) }
+    let left: i64 = 0
+    for k in g.world.needed(t) { if k != Work.Launch { left += 1 } }
+    if g.world.has(t, .Recover) { return ("Recover", AMBER) }
+    if left == 1 { ("Sign ER", AMBER) } else { ("$left to go", AMBER) }
+}
+
+priv fn Game.paint_nav(mut g: Game, w: f64, y: f64) {
+    let short = g.view.short()
+    let nh = if short { 48.0 } else { 66.0 }
+    g.pen.rect(0.0, y, w, nh, INK)
+    let each = std.f64.min(w, 560.0) / 5.0
+    let x0 = (w - each * 5.0) * 0.5
+    let calls = g.calls().len()
+    let spare: u64 = 0
+    for p in g.world.people { if g.world.free(p) { spare += 1 } }
+    for i in 0..5u64 {
+        let x = x0 + i.to_f64() * each
+        let mid = if short { x + 24.0 } else { x + each * 0.5 }
+        let iy = y + (if short { 24.0 } else { 23.0 })
+        let on = (i == 0 && g.view.score) || (i == 1 && g.view.panel == Panel.Radio) || (i == 2 && g.view.panel == Panel.People) || (i == 4 && g.view.panel == Panel.Menu)
+        if on { g.pen.round(x + 4.0, y + 4.0, each - 8.0, nh - 9.0, 10.0, 0x34424eff) }
+        let act: Act = match i { 0 => .Score, 1 => .Show(Panel.Radio), 2 => .Show(Panel.People), 3 => .Speed, _ => .Show(Panel.Menu) }
+        g.pen.hit(x, y, each, nh, act)
+        let label = match i { 0 => if g.view.score { "Flightline" } else { "Score" }, 1 => "Radio", 2 => "$spare free", 3 => match g.view.speed { 0 => "Stopped", 1 => "Normal", _ => "Fast" }, _ => "Menu" }
+        match i {
+            0 => {
+                if g.view.score { draw_jet(mut g.pen, g.world.tails[0], mid, iy, 13.0, 0.0, 0.0, 0.0) } else {
+                    for k in 0..4u64 { g.pen.rect(mid - 14.0, iy - 9.0 + k.to_f64() * 6.0, 28.0, 1.2, 0x8a98a3ff) }
+                    g.pen.round(mid - 10.0, iy - 5.0, 10.0, 6.0, 3.0, HUES[0])
+                    g.pen.round(mid + 1.0, iy + 2.0, 10.0, 6.0, 3.0, HUES[1])
+                }
+            }
+            1 => {
+                g.pen.round(mid - 5.0, iy - 6.0, 10.0, 17.0, 2.5, if calls > 0 { AMBER } else { CREAM })
+                g.pen.line(mid + 3.0, iy - 6.0, mid + 3.0, iy - 13.0, 2.2, if calls > 0 { AMBER } else { CREAM })
+                g.pen.rect(mid - 2.5, iy - 3.0, 5.0, 4.0, INK)
+            }
+            2 => {
+                g.pen.circle(mid - 5.0, iy - 5.0, 4.6, CREAM)
+                g.pen.round(mid - 11.0, iy + 1.0, 12.0, 9.0, 4.0, CREAM)
+                g.pen.circle(mid + 6.0, iy - 3.0, 4.0, 0x9fb0bcff)
+                g.pen.round(mid + 2.0, iy + 2.0, 10.0, 8.0, 3.5, 0x9fb0bcff)
+            }
+            3 => {
+                if g.view.speed == 0 {
+                    g.pen.rect(mid - 7.0, iy - 9.0, 5.0, 18.0, AMBER)
+                    g.pen.rect(mid + 2.0, iy - 9.0, 5.0, 18.0, AMBER)
+                } else if g.view.speed == 1 { g.pen.tri(mid - 6.0, iy - 9.0, mid - 6.0, iy + 9.0, mid + 9.0, iy, CREAM) } else {
+                    g.pen.tri(mid - 11.0, iy - 8.0, mid - 11.0, iy + 8.0, mid, iy, BELT)
+                    g.pen.tri(mid, iy - 8.0, mid, iy + 8.0, mid + 11.0, iy, BELT)
+                }
+            }
+            _ => { for k in 0..3u64 { g.pen.round(mid - 10.0, iy - 8.0 + k.to_f64() * 6.5, 20.0, 3.2, 1.6, CREAM) } }
+        }
+        if short { g.pen.say(label, x + 44.0, y + 29.0, 14.0, .Bold, .Left, each - 48.0, CREAM) } else { g.pen.say(label, mid, y + 54.0, 14.0, .Bold, .Centre, each - 8.0, CREAM) }
+        if i == 1 && calls > 0 {
+            g.pen.circle(mid + 17.0, y + 13.0, 10.0, REDX)
+            g.pen.say("$calls", mid + 17.0, y + 18.0, 14.0, .Bold, .Centre, 17.0, 0xffffffff)
+        }
+    }
+}
+
+// ── The score ───────────────────────────────────────────────────────────────────────────────────
+
+/// The day as sheet music: one stave per jet, one note per job, a bar line at every takeoff.
+priv fn Game.paint_score(mut g: Game, x: f64, y: f64, w: f64, h: f64) {
+    g.pen.rect(x, y, w, h, PAPER)
+    let rows: Vec<u64> = []
+    for l in g.world.lines { if l.tail >= 0 && !rows.contains(l.tail.to_u64()) { rows.push(l.tail.to_u64()) } }
+    for t in 0..FLEET { if !rows.contains(t) && g.world.jobs.len() > 0 {
+        let any = false
+        for j in g.world.jobs { if j.tail == t && j.state != State.Open { any = true } }
+        if any || g.world.tails[t].spare { rows.push(t) }
+    } }
+    if rows.len() == 0 { return }
+    let left = x + 54.0
+    let span = std.f64.clamp(w * 0.55, 170.0, 420.0)
+    let from = g.world.clock - span * 0.4
+    let px = (w - 54.0) / span
+    let top = y + 26.0
+    let rh = std.f64.min((h - 30.0) / rows.len().to_f64(), 86.0)
+    let tick = std.f64.ceil(from / 30.0) * 30.0
+    while tick < from + span {
+        let tx = left + (tick - from) * px
+        g.pen.rect(tx, y + 20.0, 1.0, h, 0xe3d8bcff)
+        g.pen.say(hhmm(tick), tx, y + 16.0, 13.0, .Bold, .Centre, 40.0, DIM)
+        tick += 30.0
+    }
+    for i in 0..rows.len() {
+        let t = rows[i]
+        let ry = top + i.to_f64() * rh
+        let gap = rh * 0.115
+        for k in 0..5u64 { g.pen.rect(left, ry + rh * 0.20 + k.to_f64() * gap, w - 54.0, 1.0, 0xbdb090ff) }
+        g.pen.clip(left, y, w - 54.0, h)
+        for b in g.world.bars {
+            if b.tail != t || b.to < from { continue }
+            let f = family(b.work)
+            let ny = ry + rh * 0.20 + (6 - f).to_f64() * gap * 0.72 - gap * 0.35
+            let a = left + (b.from - from) * px
+            let len = std.f64.max((b.to - b.from) * px, 5.0)
+            let nh = std.f64.max(gap * 1.05, 6.0)
+            let live = g.world.job_index(b.job)
+            if live is .Some(ji) {
+                let j = g.world.jobs[ji]
+                g.pen.outline(a, ny, len + j.left * px, nh, nh * 0.5, 1.3, DEEP[f])
+                g.pen.round(a, ny, len, nh, nh * 0.5, if j.state == State.Held { REDX } else if f == 5 { 0x8a98a3ff } else { HUES[f] })
+            } else { g.pen.round(a, ny, len, nh, nh * 0.5, if f == 5 { 0x8a98a3ff } else { HUES[f] }) }
+            g.pen.round(a, ny - 1.0, nh + 1.0, nh + 2.0, nh * 0.5, DEEP[f])
+        }
+        for l in g.world.lines {
+            if l.tail != t.to_i64() { continue }
+            let lx = left + (l.at - from) * px
+            let c = match l.fate { .Set => if g.world.clock > l.at + LATE { REDX } else { INK }, .Flying | .Flown => if l.off_at > l.at + LATE { REDX } else { GOOD }, _ => REDX }
+            g.pen.rect(lx - 1.0, ry + rh * 0.12, 2.4, rh * 0.66, c)
+            g.pen.poly([lx, ry + rh * 0.10, lx + 26.0, ry + rh * 0.10, lx + 20.0, ry + rh * 0.10 + 6.5, lx + 26.0, ry + rh * 0.10 + 13.0, lx, ry + rh * 0.10 + 13.0], c)
+        }
+        g.pen.pop()
+        g.pen.say("${g.num(t)}", x + 8.0, ry + rh * 0.52, 18.0, .Display, .Left, 44.0, if g.world.grounded(t) { REDX } else { INK })
+        g.pen.hit(x, ry, w, rh, .Pick(t))
+    }
+    let nx = left + (g.world.clock - from) * px
+    g.pen.rect(nx - 1.0, y + 18.0, 2.5, h, REDX)
+    g.pen.tri(nx - 7.0, y + 14.0, nx + 7.5, y + 14.0, nx, y + 24.0, REDX)
+}
+
+// ── Panels ──────────────────────────────────────────────────────────────────────────────────────
+
+priv fn Game.paint_panel(mut g: Game, x: f64, y: f64, w: f64, h: f64, over: bool) {
+    let _ = over
+    g.paint_panel_as(g.view.panel, x, y, w, h)
+}
+
+priv fn Game.paint_panel_as(mut g: Game, p: Panel, x: f64, y: f64, w: f64, h: f64) {
+    match p {
+        .Closed => {}
+        .Jet(t) => { g.panel_jet(t, x, y, w, h) }
+        .Crew(id) => { g.panel_crew(id, x, y, w, h) }
+        .Radio => { g.panel_radio(x, y, w, h) }
+        .People => { g.panel_people(x, y, w, h) }
+        .Swap(id) => { g.panel_swap(id, x, y, w, h) }
+        .Menu => { g.panel_menu(x, y, w, h) }
+        .Help => { g.panel_help(x, y, w, h) }
+        .Rules => { g.panel_rules(x, y, w, h) }
+        .ConfirmNew => { g.panel_confirm(x, y, w, h) }
+    }
+}
+
+/// "SSgt Kim and 2 more".
+priv fn Game.crew_text(g: Game, job: u64) -> str {
+    let first = ""
+    let n: i64 = 0
+    for p in g.world.people {
+        if p.job != job { continue }
+        if n == 0 { first = "${p.rank()} ${p.called()}" }
+        n += 1
+    }
+    if n == 0 { "" } else if n == 1 { first } else { "$first and ${n - 1} more" }
+}
+
+priv fn Game.jet_line(g: Game, t: u64) -> str {
+    let x = g.world.tails[t]
+    if x.dock { return "In scheduled maintenance" }
+    if x.place == Place.Air { return "Flying. Lands about ${hhmm(x.land_at)}" }
+    if g.world.line_of(t) is .Some(l) {
+        let mins = l.at - g.world.clock
+        if mins >= 0.0 { return "${l.called()}, ${l.fit.label().lower()}. Takes off ${hhmm(l.at)}, in ${mins.to_u64()} min" }
+        return "${l.called()} is ${(-mins).to_u64()} min past its takeoff time"
+    }
+    if x.spare { "Spare for today, ${x.fit.label().lower()}" } else { "No line today. ${x.fit.label()}" }
+}
+
+priv fn Game.panel_jet(mut g: Game, t: u64, x: f64, y: f64, w: f64, h: f64) {
+    let jobs = [j for j in g.world.jobs if j.tail == t && !(j.work == Work.Launch && j.state == State.Open && !g.world.tails[t].released)]
+    // Work under way first, then repairs, then the standard flow in order.
+    jobs.sort_by_key { j => (match j.state { .Held => 0u64, .Working | .Rolling => 1, .Open => if j.redx { 2 } else if j.work == Work.Fix { 4 } else { 3 } }) }
+    let tail = g.world.tails[t]
+    let line = g.world.line_of(t)
+    let tall = 66.0 + jobs.len().to_f64() * 56.0 + 20.0
+    let (bx, y0, bw) = g.begin_sheet(x, y, w, h, "${tail.num}", g.jet_line(t), tall, true)
+    let by = y0
+    let half = (bw - 8.0) * 0.5
+    let flow_small = if tail.flow { "Running the standard jobs" } else { "${EXPEDITERS - g.world.flows()} of $EXPEDITERS free" }
+    g.button(bx, by, half, 46.0, if tail.flow { "Expediter on it" } else { "Give to expediter" }, flow_small, .Flow(t), if tail.flow { .Go } else { .Quiet }, !tail.dock)
+    match line {
+        .Some(l) => { g.button(bx + half + 8.0, by, half, 46.0, "Change jet", l.called(), .Show(Panel.Swap(l.id)), .Quiet, tail.place == Place.Spot && l.fate == Fate.Set) }
+        .None => { g.pen.say(tail.fit.label(), bx + half + 8.0 + half * 0.5, by + 29.0, 15.0, .Bold, .Centre, half, DIM) }
+    }
+    by += 56.0
+    if jobs.len() == 0 { g.pen.say(if tail.place == Place.Spot { "Nothing left to do on this jet" } else { "Out of your hands for now" }, bx + bw * 0.5, by + 34.0, 16.0, .Bold, .Centre, bw, DIM) }
+    for j in jobs {
+        g.job_row(j, bx, by, bw)
+        by += 56.0
+    }
+    g.end_sheet(x, y, w, h)
+}
+
+priv fn Game.job_row(mut g: Game, j: Job, x: f64, y: f64, w: f64) {
+    let f = family(j.work)
+    g.pen.round(x, y, w, 50.0, 8.0, 0xfffaf0ff)
+    g.pen.round(x, y, 6.0, 50.0, 3.0, if j.redx { REDX } else { DEEP[f] })
+    let bw = 88.0
+    let tw = w - bw - 26.0
+    g.pen.say(j.label(), x + 14.0, y + 21.0, 16.0, .Bold, .Left, tw, INK)
+    let bx = x + w - bw - 6.0
+    let stopped = g.world.storm && g.world.outdoors(j)
+    match j.state {
+        .Open => {
+            let why = g.world.why_not(j)
+            let s = j.spec()
+            let need = if s.nb > 0 { "${s.na} ${s.a.word()}, ${s.nb} ${s.b.word()}" } else if s.na > 0 { "${s.na} ${s.a.word()}" } else { "Forms are in order" }
+            let gear = if s.gear != Gear.Bare { ", ${s.gear.label().lower()}" } else { "" }
+            match why {
+                .Some(text) => { g.pen.say(text, x + 14.0, y + 40.0, 14.0, .Body, .Left, tw, 0xa8381fff) }
+                .None => { g.pen.say("$need$gear", x + 14.0, y + 40.0, 14.0, .Body, .Left, tw, DIM) }
+            }
+            if s.na > 0 { g.pen.hit(x, y, w - bw - 6.0, 50.0, .Show(Panel.Crew(j.id))) }
+            g.button(bx, y + 4.0, bw, 42.0, if j.work == Work.Release { "Sign" } else { "Send" }, "", .Send(j.id), .Go, why is .None)
+        }
+        .Rolling => {
+            g.pen.say("On the way: ${g.crew_text(j.id)}", x + 14.0, y + 40.0, 14.0, .Body, .Left, w - 24.0, DIM)
+            g.pen.say("Rolling", bx + bw - 6.0, y + 21.0, 14.0, .Bold, .Right, bw, DEEP[f])
+        }
+        .Working => {
+            let who = if j.work == Work.Release { "You are reviewing the forms" } else { g.crew_text(j.id) }
+            g.pen.say(if stopped { "Stopped for lightning" } else { who }, x + 14.0, y + 38.0, 14.0, .Body, .Left, w - 24.0, if stopped { 0xa8381fff } else { DIM })
+            g.pen.say("${std.f64.ceil(std.f64.max(j.left, 0.0)).to_u64()} min", bx + bw - 6.0, y + 21.0, 16.0, .Display, .Right, bw, INK)
+            g.pen.round(x + 14.0, y + 43.0, w - 24.0, 3.5, 1.7, 0xe3d8bcff)
+            g.pen.round(x + 14.0, y + 43.0, std.f64.max((w - 24.0) * std.f64.clamp(1.0 - j.left / j.total, 0.0, 1.0), 4.0), 3.5, 1.7, HUES[if f == 5 { 0 } else { f }])
+        }
+        .Held => {
+            let sent = g.world.answered(j)
+            let text = if sent { if j.hold == Hold.Part { "Part due ${if j.eta > 1440.0 { "tomorrow" } else { hhmm(j.eta) }}" } else { "Help is on the way" } } else { g.asks(j) }
+            g.pen.say(text, x + 14.0, y + 40.0, 14.0, .Bold, .Left, if sent { w - 24.0 } else { tw }, if sent { DIM } else { 0xa8381fff })
+            if !sent { g.button(bx, y + 4.0, bw, 42.0, "Answer", "", .Show(Panel.Radio), .Red, true) }
+        }
+    }
+}
+
+priv fn Person.certs(p: Person) -> str {
+    let out = "${p.level}-level, ${p.years.to_u64()} years"
+    if p.years < 1.0 { out = "${p.level}-level, new" }
+    if p.redx { out = "$out, Red X" }
+    if p.run { out = "$out, engine run" }
+    if p.load { out = "$out, load chief" }
+    out
+}
+
+priv fn Game.panel_crew(mut g: Game, id: u64, x: f64, y: f64, w: f64, h: f64) {
+    let .Some(ji) = g.world.job_index(id) else { return }
+    let j = g.world.jobs[ji]
+    let s = j.spec()
+    let who = [p for p in g.world.people if p.shop == s.a || (s.nb > 0 && p.shop == s.b)]
+    let gear = if s.gear != Gear.Bare { ", ${s.gear.label().lower()}" } else { "" }
+    let kit = if s.kit { ", tool kit" } else { "" }
+    let need = if s.nb > 0 { "${s.na} ${s.a.word()} and ${s.nb} ${s.b.word()}" } else { "${s.na} ${s.a.word()}" }
+    let (bx, y0, bw) = g.begin_sheet(x, y, w, h - 58.0, "${g.num(j.tail)}: ${j.label()}", "$need$gear$kit. About ${j.left.to_u64()} min", who.len().to_f64() * 50.0 + 18.0, true)
+    let by = y0
+    for p in who {
+        let free = g.world.free(p)
+        let on = g.view.picked.contains(p.id)
+        g.pen.round(bx, by, bw, 45.0, 8.0, if on { 0xe9f5a8ff } else if free { 0xfffaf0ff } else { 0xe6dcc6ff })
+        g.pen.circle(bx + 20.0, by + 22.0, 11.0, shop_hue(p.shop))
+        g.pen.say("${p.level}", bx + 20.0, by + 27.5, 15.0, .Display, .Centre, 18.0, INK)
+        g.pen.say("${p.rank()} ${p.called()}", bx + 40.0, by + 19.0, 15.5, .Bold, .Left, bw - 150.0, INK)
+        g.pen.say(p.certs(), bx + 40.0, by + 37.0, 13.5, .Body, .Left, bw - 128.0, DIM)
+        if free {
+            g.pen.outline(bx + bw - 36.0, by + 11.0, 23.0, 23.0, 5.0, 2.0, INK)
+            if on {
+                g.pen.line(bx + bw - 31.0, by + 23.0, bx + bw - 26.0, by + 28.0, 3.2, GOOD)
+                g.pen.line(bx + bw - 26.0, by + 28.0, bx + bw - 17.0, by + 15.0, 3.2, GOOD)
+            }
+            g.pen.round(bx + bw - 84.0, by + 20.0, 38.0, 5.0, 2.5, 0xddd4beff)
+            g.pen.round(bx + bw - 84.0, by + 20.0, std.f64.max(38.0 * p.tired / 100.0, 3.0), 5.0, 2.5, if p.tired > 55.0 { REDX } else { AMBER })
+            g.pen.hit(bx, by, bw, 48.0, .Toggle(p.id))
+        } else {
+            let at = if p.away > g.world.clock { "Away until ${hhmm(p.away)}" } else { "On ${g.num(p.tail)}" }
+            g.pen.say(at, bx + bw - 10.0, by + 27.0, 14.0, .Bold, .Right, 100.0, DIM)
+        }
+        by += 50.0
+    }
+    g.end_sheet(x, y, w, h - 58.0)
+    let bad: Option<str> = match g.world.blocked(j) { .Some(t) => .Some(t), .None => match g.world.gear_ok(j) { .Some(t) => .Some(t), .None => g.world.crew_ok(j, g.view.picked) } }
+    g.pen.round(x, y + h - 56.0, w, 56.0, 12.0, PAPER)
+    let fine = bad is .None
+    g.button(x + 8.0, y + h - 51.0, w - 16.0, 46.0, "Send this crew", bad ?? "The bar shows how tired they are", .SendPicked(id), .Go, fine)
+}
+
+priv fn Game.panel_radio(mut g: Game, x: f64, y: f64, w: f64, h: f64) {
+    let calls = g.calls()
+    let lines = [l for l in g.world.lines]
+    let tall = std.f64.max(calls.len().to_f64() * 122.0, 46.0) + 30.0 + lines.len().to_f64() * 36.0 + 24.0
+    let sub = if calls.len() == 0 { "Nobody is waiting on you" } else if calls.len() == 1 { "One crew is waiting" } else { "${calls.len()} crews are waiting" }
+    let (bx, y0, bw) = g.begin_sheet(x, y, w, h, "Radio", sub, tall, g.view.panel == Panel.Radio)
+    let by = y0
+    for j in calls {
+        g.pen.round(bx, by, bw, 114.0, 9.0, 0xfffaf0ff)
+        g.pen.round(bx, by, 6.0, 114.0, 3.0, REDX)
+        let waited = std.f64.max(g.world.clock - j.held_at, 0.0).to_u64()
+        g.pen.say("${g.num(j.tail)}: ${j.label()}", bx + 16.0, by + 22.0, 16.0, .Bold, .Left, bw - 110.0, INK)
+        g.pen.say("$waited min", bx + bw - 10.0, by + 22.0, 14.0, .Bold, .Right, 70.0, if waited > 15 { REDX } else { DIM })
+        let who = g.crew_text(j.id)
+        g.pen.para("$who: ${g.asks(j)}", bx + 16.0, by + 41.0, bw - 28.0, 14.5, 17.0, INK)
+        let ax = bx + 14.0
+        let half = (bw - 30.0) * 0.5
+        let ay = by + 66.0
+        match j.hold {
+            .Part => {
+                g.button(ax, ay, half, 42.0, "Order it", wait_text(j.quote), .Answer(j.id), .Go, true)
+                match g.world.donor(j) {
+                    .Some(d) => { g.button(ax + half + 8.0, ay, half, 42.0, "Cann it", "From ${g.num(d)}, 34 min", .Cann(j.id), .Solid, true) }
+                    .None => { g.button(ax + half + 8.0, ay, half, 42.0, "Cann it", "No donor jet", .Nothing, .Solid, false) }
+                }
+            }
+            .Choice => {
+                g.button(ax, ay, half, 42.0, "By the book", "12 more minutes", .Book(j.id), .Go, true)
+                g.button(ax + half + 8.0, ay, half, 42.0, "Skip it", "Risky", .Skip(j.id), .Red, true)
+            }
+            .RedBall => {
+                let ball: Option<str> = .Some("No crew")
+                for o in g.world.jobs { if o.tail == j.tail && o.redball { ball = match g.world.why_not(o) { .Some(why) => .Some(why), .None => .None } } }
+                let fine = ball is .None
+                g.button(ax, ay, half, 42.0, "Send Red Ball", ball ?? "Fix it running", .RedBall(j.tail), .Go, fine)
+                let spare: Option<u64> = match g.world.line_of(j.tail) { .Some(l) => g.world.spare_for(l), .None => .None }
+                match spare {
+                    .Some(s) => { g.button(ax + half + 8.0, ay, half, 42.0, "Step to ${g.num(s)}", if g.world.tails[s].released { "ER signed" } else { "Not ready yet" }, .Step(j.id), .Solid, true) }
+                    .None => { g.button(ax + half + 8.0, ay, half, 42.0, "Step to spare", "None configured", .Nothing, .Solid, false) }
+                }
+            }
+            .Gear => {
+                let n = g.world.gear_free(j.want_gear)
+                g.button(ax, ay, bw - 24.0, 42.0, "Send a ${j.want_gear.label().lower()}", if n > 0 { "$n free" } else { "None free" }, .Answer(j.id), .Go, n > 0)
+            }
+            _ => {
+                match g.world.helper_for(j) {
+                    .Some(id) => {
+                        let name = match g.world.person_index(id) { .Some(i) => "${g.world.people[i].rank()} ${g.world.people[i].called()}", .None => "" }
+                        let info = match g.world.person_index(id) { .Some(i) => "${g.world.people[i].shop.brief()}, ${g.world.people[i].certs()}", .None => "" }
+                        g.button(ax, ay, bw - 24.0, 42.0, "Send $name", info, .Answer(j.id), .Go, true)
+                    }
+                    .None => { g.button(ax, ay, bw - 24.0, 42.0, "Nobody qualified is free", "", .Nothing, .Go, false) }
+                }
+            }
+        }
+        by += 122.0
+    }
+    if calls.len() == 0 {
+        g.pen.say("All quiet", bx + bw * 0.5, by + 22.0, 16.0, .Bold, .Centre, bw, DIM)
+        by += 46.0
+    }
+    g.pen.say("Today's lines", bx, by + 12.0, 16.0, .Bold, .Left, bw, INK)
+    by += 22.0
+    for l in lines {
+        g.pen.rect(bx, by + 33.0, bw, 1.0, RULE)
+        g.pen.say(hhmm(l.at), bx, by + 23.0, 16.0, .Display, .Left, 50.0, INK)
+        g.pen.say(l.called(), bx + 56.0, by + 22.0, 15.0, .Bold, .Left, bw * 0.30, INK)
+        g.pen.say(if l.tail >= 0 { "${g.num(l.tail.to_u64())}" } else { "None" }, bx + bw * 0.55, by + 22.0, 15.0, .Bold, .Left, 44.0, DIM)
+        let (text, c) = match l.fate {
+            .Flown => if l.off_at > l.at + LATE { ("Flown, late", LATE_INK) } else { ("Flown", GOOD) },
+            .Mnd => ("MND", REDX),
+            .Weather => ("Weather", DIM),
+            .Ops => ("Ops cancel", DIM),
+            _ => (g.line_state(l).0, INK),
+        }
+        g.pen.say(text, bx + bw, by + 22.0, 15.0, .Bold, .Right, bw * 0.30, c)
+        if l.fate == Fate.Set || l.fate == Fate.Flying { g.pen.hit(bx, by, bw, 34.0, if l.tail >= 0 { .Show(Panel.Jet(l.tail.to_u64())) } else { .Show(Panel.Swap(l.id)) }) }
+        by += 36.0
+    }
+    g.end_sheet(x, y, w, h)
+}
+
+priv fn Game.panel_people(mut g: Game, x: f64, y: f64, w: f64, h: f64) {
+    let tall = 11.0 * 47.0 + 7.0 * 32.0 + 100.0
+    let free: i64 = 0
+    for p in g.world.people { if g.world.free(p) { free += 1 } }
+    let (bx, y0, bw) = g.begin_sheet(x, y, w, h, "People and gear", "$free of ${g.world.people.len()} people free", tall, true)
+    let by = y0
+    g.pen.say("Each badge is one person, by skill level. Filled means busy.", bx, by + 8.0, 14.0, .Body, .Left, bw, DIM)
+    by += 20.0
+    for s in SHOPS {
+        g.pen.rect(bx, by + 43.0, bw, 1.0, RULE)
+        g.pen.say(s.brief(), bx, by + 19.0, 15.5, .Bold, .Left, bw * 0.36, INK)
+        g.pen.say(s.code(), bx, by + 36.0, 13.5, .Body, .Left, bw * 0.3, DIM)
+        let all = [p for p in g.world.people if p.shop == s]
+        let step = std.f64.min(bw * 0.62 / std.f64.max(all.len().to_f64(), 1.0), 26.0)
+        for i in 0..all.len() {
+            let p = all[i]
+            let cx = bx + bw - step * 0.5 - (all.len() - 1 - i).to_f64() * step
+            let r = std.f64.min(step * 0.44, 11.0)
+            let away = p.away > g.world.clock
+            g.pen.circle(cx, by + 22.0, r, INK)
+            g.pen.circle(cx, by + 22.0, r - 1.6, if away { 0xc9bfa6ff } else if p.job != 0 { shop_hue(p.shop) } else { 0xfffaf0ff })
+            g.pen.say("${p.level}", cx, by + 27.0, r * 1.25, .Bold, .Centre, r * 2.0, if away { DIM } else { INK })
+        }
+        by += 47.0
+    }
+    by += 14.0
+    for k in GEARS {
+        let all = g.world.gear_all(k)
+        let n = g.world.gear_free(k)
+        g.pen.say(k.label(), bx, by + 19.0, 15.0, .Bold, .Left, bw * 0.5, INK)
+        g.pen.say("$n of $all free", bx + bw, by + 19.0, 15.0, .Bold, .Right, bw * 0.4, if n == 0 { REDX } else { DIM })
+        g.pen.rect(bx, by + 28.0, bw, 1.0, RULE)
+        by += 32.0
+    }
+    g.end_sheet(x, y, w, h)
+}
+
+priv fn Game.panel_swap(mut g: Game, id: u64, x: f64, y: f64, w: f64, h: f64) {
+    let .Some(li) = g.world.line_index(id) else { return }
+    let l = g.world.lines[li]
+    let list = [t for t in 0..FLEET if g.world.suits(t, l) || l.tail == t.to_i64()]
+    let (bx, y0, bw) = g.begin_sheet(x, y, w, h, "${l.called()} at ${hhmm(l.at)}", "Needs a jet configured ${l.fit.label().lower()}", list.len().to_f64() * 50.0 + 20.0, true)
+    let by = y0
+    if list.len() == 0 { g.pen.say("No jet can take this line", bx + bw * 0.5, by + 30.0, 16.0, .Bold, .Centre, bw, REDX) }
+    for t in list {
+        let k = g.world.tails[t]
+        let on = l.tail == t.to_i64()
+        g.pen.round(bx, by, bw, 45.0, 8.0, if on { 0xe9f5a8ff } else { 0xfffaf0ff })
+        g.pen.say("${k.num}", bx + 12.0, by + 30.0, 21.0, .Display, .Left, 52.0, INK)
+        g.pen.say(k.fit.label(), bx + 72.0, by + 20.0, 15.0, .Bold, .Left, bw * 0.4, if k.fit == l.fit { GOOD } else { DEEP[2] })
+        let other: i64 = 0
+        for o in g.world.lines { if o.tail == t.to_i64() && o.id != l.id && o.fate == Fate.Set { other += 1 } }
+        let state = if k.released { "ER signed" } else if k.spare { "Spare" } else if other > 0 { "Has another line" } else if k.looked { "Inspected" } else { "Needs the full flow" }
+        g.pen.say(state, bx + 72.0, by + 37.0, 14.0, .Body, .Left, bw * 0.45, DIM)
+        if on { g.pen.say("On it now", bx + bw - 12.0, by + 28.0, 15.0, .Bold, .Right, 90.0, GOOD) } else {
+            g.pen.say("Use this", bx + bw - 12.0, by + 28.0, 15.0, .Bold, .Right, 90.0, INK)
+            g.pen.hit(bx, by, bw, 48.0, .SwapTo { line: id, tail: t })
+        }
+        by += 50.0
+    }
+    g.end_sheet(x, y, w, h)
+}
+
+priv fn Game.panel_menu(mut g: Game, x: f64, y: f64, w: f64, h: f64) {
+    let hh = std.f64.min(h, 316.0)
+    let yy = if g.view.wide() || g.world.stage != Stage.Shift { y } else { y + h - hh }
+    let (bx, by, bw) = g.begin_sheet(x, yy, w, hh, "Menu", "Your month is saved in this browser", 236.0, true)
+    let sound = match g.view.quiet { 0 => "Music and effects", 1 => "Effects only", _ => "Silent" }
+    g.button(bx, by, bw, 48.0, "Sound", sound, .Sound, .Quiet, true)
+    g.button(bx, by + 56.0, bw, 48.0, "How to play", "", .Show(Panel.Help), .Quiet, true)
+    g.button(bx, by + 112.0, bw, 48.0, "The rules it follows", "", .Show(Panel.Rules), .Quiet, true)
+    g.button(bx, by + 168.0, bw, 48.0, "New month", "", .Show(Panel.ConfirmNew), .Red, true)
+    g.end_sheet(x, yy, w, hh)
+}
+
+priv fn Game.panel_confirm(mut g: Game, x: f64, y: f64, w: f64, h: f64) {
+    let hh = std.f64.min(h, 190.0)
+    let yy = if g.view.wide() || g.world.stage != Stage.Shift { y } else { y + h - hh }
+    let (bx, by, bw) = g.begin_sheet(x, yy, w, hh, "Start a new month?", "This month will be gone for good", 100.0, true)
+    let half = (bw - 8.0) * 0.5
+    g.button(bx, by + 24.0, half, 48.0, "Keep this month", "", .Close, .Solid, true)
+    g.button(bx + half + 8.0, by + 24.0, half, 48.0, "Start again", "", .NewMonth, .Red, true)
+    g.end_sheet(x, yy, w, hh)
+}
+
+/// Headed paragraphs. The page wraps the words, so each says how many lines to leave for it.
+priv fn Game.prose(mut g: Game, x: f64, y: f64, w: f64, h: f64, title: str, sub: str, parts: [(str, str)]) {
+    let per = std.f64.max((w - 28.0) / 7.0, 20.0)
+    let tall: f64 = 20.0
+    for i in 0..parts.len() { tall += 34.0 + std.f64.ceil(parts[i].1.len().to_f64() / per) * 19.0 }
+    let (bx, y0, bw) = g.begin_sheet(x, y, w, h, title, sub, tall, true)
+    let by = y0 + 8.0
+    for i in 0..parts.len() {
+        g.pen.say(parts[i].0, bx, by + 4.0, 16.0, .Bold, .Left, bw, INK)
+        g.pen.para(parts[i].1, bx, by + 24.0, bw, 15.0, 19.0, INK)
+        by += 34.0 + std.f64.ceil(parts[i].1.len().to_f64() / per) * 19.0
+    }
+    g.end_sheet(x, y, w, h)
+}
+
+priv fn Game.panel_help(mut g: Game, x: f64, y: f64, w: f64, h: f64) {
+    g.prose(x, y, w, h, "How to play", "The clock is stopped while you read", [
+        ("Plan", "Schedule more lines than the contract, because some will be lost. Leave room for maintenance and the jets that will break."),
+        ("Get jets ready", "Each jet needs an inspection, servicing, fuel, the right configuration and your signature. Tap a jet to see its jobs. Tap a job to choose the crew yourself."),
+        ("Overlap the work", "Inspect while you fuel. Never fuel and load, or fuel and service oxygen, together. The game tells you what blocks what."),
+        ("Answer the radio", "A crew that needs help stops until you answer, and its people and gear stay tied up."),
+        ("Make the time", "Aircrew show 50 minutes before takeoff. More than 14 minutes late counts against you, and at 30 minutes the line is lost."),
+        ("Turn them", "After landing, recover the jet, get the oil sample to the lab within 75 minutes, inspect, service, fuel and sign again."),
+        ("Listen", "Every kind of work is an instrument. When a crew stops, its part goes quiet."),
+        ("Keys", "Space changes speed, S shows the score, C opens the radio, R the people, Escape closes."),
+    ])
+}
+
+priv fn Game.panel_rules(mut g: Game, x: f64, y: f64, w: f64, h: f64) {
+    g.prose(x, y, w, h, "The rules it follows", "Based on public guidance, simplified", [
+        ("Lightning within 5", "Fuel and oxygen servicing stop and people clear the line at 5 nautical miles. DAFMAN 91-203, TO 00-25-172."),
+        ("Fuel, oxygen, munitions", "Fuel and oxygen are never serviced together. Loading while fuelling is an integrated combat turn, which this unit does not fly in training. TO 00-25-172."),
+        ("Inspections", "A preflight is good for 72 hours at most. TO 00-20-1."),
+        ("The ER", "The production superintendent signs it when authorized, with no Red X open. DAFI 21-101."),
+        ("Lost tools", "Red X, search, and tell everyone. DAFI 21-101."),
+        ("Attrition", "Sorties to schedule are sorties required divided by one minus attrition. AFI 21-165."),
+        ("Effectiveness", "FSE is lines scheduled minus deviations, over lines scheduled. Here weather and aircrew cancellations are left out."),
+        ("Fix rate", "Code 3 jets fixed within 8 hours, the fighter standard. AETCI 21-105."),
+        ("Game choices", "Job times, crew sizes, break rates, the 14 and 30 minute limits and certifications are simplified and vary by unit. AFSCs are due to change under the 2027 maintenance overhaul."),
+    ])
+}
+
+// ── After the shift ─────────────────────────────────────────────────────────────────────────────
+
+priv fn Game.page_turnover(mut g: Game) {
+    let t = g.world.today
+    let down = [i for i in 0..FLEET if g.world.grounded(i) && !g.world.tails[i].dock]
+    let tall = 160.0 + std.f64.max(down.len().to_f64(), 1.0) * 52.0
+    let (x, y0, w) = g.begin_page("Shift turnover", "Day ${g.world.day} of ${g.world.days}", tall)
+    let y = y0
+    let q = w / 4.0
+    g.figure(x, y, q, "${t.flown}/${g.world.lines.len()}", "Lines flown", INK)
+    g.figure(x + q, y, q, "${t.mnd}", "MND", if t.mnd > 0 { REDX } else { GOOD })
+    g.figure(x + q * 2.0, y, q, "${t.late}", "Late", if t.late > 0 { REDX } else { GOOD })
+    g.figure(x + q * 3.0, y, q, "${t.miracles}", "Miracles", INK)
+    y += 66.0
+    g.pen.say("What should nights fix first?", x, y + 8.0, 16.5, .Bold, .Left, w, INK)
+    g.pen.say("They have about ${(NIGHT_WORK / 60.0).to_u64()} hours of repair work in them", x, y + 28.0, 14.5, .Body, .Left, w, DIM)
+    y += 42.0
+    if down.len() == 0 { g.pen.say("Every jet is good. Go home", x + w * 0.5, y + 26.0, 17.0, .Bold, .Centre, w, GOOD) }
+    for i in down {
+        let k = g.world.tails[i]
+        let mins: f64 = 0.0
+        let what = ""
+        let part = false
+        for j in g.world.jobs {
+            if j.tail != i || !j.redx { continue }
+            mins += j.left
+            what = if what.is_empty() { j.label() } else { "$what, ${j.label()}" }
+            if j.hold == Hold.Part { part = true }
+        }
+        if what.is_empty() { what = "Overdue scheduled maintenance" }
+        g.pen.round(x, y, w, 46.0, 8.0, if k.first { 0xe9f5a8ff } else { 0xfffaf0ff })
+        g.pen.say("${k.num}", x + 12.0, y + 30.0, 21.0, .Display, .Left, 52.0, INK)
+        g.pen.say(what, x + 70.0, y + 20.0, 15.5, .Bold, .Left, w - 180.0, INK)
+        g.pen.say(if part { "${wait_text(mins)}, waiting on a part" } else { wait_text(mins) }, x + 70.0, y + 38.0, 14.0, .Body, .Left, w - 180.0, DIM)
+        g.button(x + w - 96.0, y + 3.0, 90.0, 40.0, if k.first { "First" } else { "Put first" }, "", .First(i), if k.first { .Solid } else { .Quiet }, true)
+        y += 52.0
+    }
+    let (fx, fy, fw) = g.end_page()
+    g.button(fx, fy + 4.0, fw, 52.0, "Hand over to nights", "", .HandOver, .Go, true)
+}
+
+priv fn Game.page_report(mut g: Game) {
+    let m = g.world.month
+    let won = m.flown >= g.world.contract
+    let (x, y0, w) = g.begin_page("Month end", "${g.world.days} flying days", 560.0)
+    let y = y0
+    let marks: i64 = (if won { 2 } else { 0 }) + (if m.fse() >= 80.0 { 1 } else { 0 }) + (if m.mc() >= 80.0 { 1 } else { 0 }) + (if m.fix() >= 75.0 { 1 } else { 0 }) + (if m.mse() >= 95.0 { 1 } else { 0 })
+    let rank = if won && marks >= 6 { "Outstanding" } else if won && marks >= 4 { "Excellent" } else if won { "Satisfactory" } else if m.flown * 10 >= g.world.contract * 9 { "Close, but short" } else { "Contract not met" }
+    g.pen.round(x, y, w, 104.0, 10.0, if won { GOOD } else { 0x8e2318ff })
+    g.pen.say(rank, x + w * 0.5, y + 46.0, 34.0, .Display, .Centre, w - 24.0, CREAM)
+    g.pen.say("${m.flown} sorties flown of ${g.world.contract}", x + w * 0.5, y + 78.0, 18.0, .Bold, .Centre, w - 24.0, CREAM)
+    y += 122.0
+    let rows: [(str, str, str, bool); 9] = [
+        ("Flying scheduling effectiveness", "${m.fse().to_u64()}%", "80%", m.fse() >= 80.0),
+        ("Mission capable rate", "${m.mc().to_u64()}%", "80%", m.mc() >= 80.0),
+        ("8-hour fix rate", "${m.fix().to_u64()}%", "75%", m.fix() >= 75.0),
+        ("Maintenance scheduling", "${m.mse().to_u64()}%", "95%", m.mse() >= 95.0),
+        ("Maintenance non-deliveries", "${m.mnd}", "", m.mnd == 0),
+        ("Late takeoffs", "${m.late}", "", m.late == 0),
+        ("Broke / canned", "${m.breaks} / ${m.canns}", "", true),
+        ("Steps skipped", "${m.shortcuts}", "", m.shortcuts == 0),
+        ("Small miracles", "${m.miracles}", "", true),
+    ]
+    for (name, value, goal, good) in rows {
+        g.pen.say(name, x, y + 24.0, 16.0, .Bold, .Left, w * 0.56, INK)
+        if !goal.is_empty() { g.pen.say("Goal $goal", x + w * 0.76, y + 24.0, 14.0, .Body, .Right, w * 0.22, DIM) }
+        g.pen.say(value, x + w, y + 25.0, 19.0, .Display, .Right, w * 0.22, if good { GOOD } else { REDX })
+        g.pen.rect(x, y + 37.0, w, 1.0, RULE)
+        y += 42.0
+    }
+    let (fx, fy, fw) = g.end_page()
+    g.button(fx, fy + 4.0, fw, 52.0, "Take another month", "", .NewMonth, .Go, true)
+}

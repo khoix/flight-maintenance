@@ -1,0 +1,486 @@
+/// What the player sees and touches: screens, panels, notes, music and input.
+namespace prosuper
+
+@derive(Copy, Eq)
+pub enum Panel { Closed, Jet { tail: u64 }, Crew { job: u64 }, Radio, People, Menu, Help, Rules, Swap { line: u64 }, ConfirmNew }
+
+@derive(Copy, Eq)
+pub enum Act {
+    Nothing,
+    Begin { days: i64 },
+    Show { panel: Panel },
+    Close,
+    Pick { tail: u64 },
+    Send { job: u64 },
+    Toggle { person: u64 },
+    SendPicked { job: u64 },
+    Answer { job: u64 },
+    Cann { job: u64 },
+    Book { job: u64 },
+    Skip { job: u64 },
+    RedBall { tail: u64 },
+    Step { job: u64 },
+    Flow { tail: u64 },
+    SwapTo { line: u64, tail: u64 },
+    Speed,
+    Sound,
+    Score,
+    Day { day: i64 },
+    Adjust { what: u64, by: i64 },
+    Slide { due: u64, by: i64 },
+    Draft,
+    Publish,
+    Replan,
+    StartShift,
+    EndShift,
+    First { tail: u64 },
+    HandOver,
+    NewMonth,
+}
+
+@derive(Copy, Eq)
+pub enum Tone { Plain, Good, Bad }
+
+pub struct Note { pub text: str, pub left: f64, pub tone: Tone, pub panel: Panel }
+
+pub struct View {
+    pub w: f64 = 390.0
+    pub h: f64 = 800.0
+    pub clock: f64 = 0.0
+    pub calm: bool = false
+    /// 0 plays music and effects, 1 effects only, 2 nothing.
+    pub quiet: u64 = 0
+    pub speed: i64 = 1
+    pub title: bool = true
+    pub panel: Panel = .Closed
+    pub back: Panel = .Closed
+    pub score: bool = false
+    pub picked: Vec<u64>
+    pub chosen_day: i64 = 1
+    pub scroll: f64 = 0.0
+    pub scroll_max: f64 = 0.0
+    /// How far the flightline is pushed up so an open panel does not cover the chosen jet.
+    pub lift: f64 = 0.0
+    pub down: bool = false
+    pub moved: bool = false
+    pub from_x: f64 = 0.0
+    pub from_y: f64 = 0.0
+    pub at_y: f64 = 0.0
+    pub flash: f64 = 0.0
+    pub shake: f64 = 0.0
+    pub beat: u64 = 0
+    pub beat_in: f64 = 0.0
+    pub notes: Vec<Note>
+    pub sounds: Vec<u64>
+    pub spoken: Vec<str>
+}
+
+/// Everything one running game holds.
+pub struct Game { pub world: World, pub view: View, pub pen: Pen, pub hits: Vec<Hit> }
+
+pub fn View.new() -> View { View { picked: [], notes: [], sounds: [], spoken: [] } }
+
+pub fn View.tell(mut v: View, text: str, tone: Tone, panel: Panel) {
+    v.spoken.push(text.clone())
+    v.notes.push(Note { text: text.clone(), left: 5.0, tone, panel })
+    if v.notes.len() > 3 { let _ = try v.notes.remove(0) }
+}
+
+/// Room for a panel beside the flightline: a desktop, or a phone on its side.
+pub fn View.wide(v: View) -> bool { v.w >= 900.0 || v.short() }
+pub fn View.short(v: View) -> bool { v.h < 520.0 && v.w >= 600.0 }
+
+pub fn Game.start(seed: u64, save: str) -> Game {
+    let v = View.new()
+    let world = match move World.load(save) {
+        .Some(old) => {
+            v.title = false
+            v.chosen_day = old.next_day()
+            v.speed = if old.stage == Stage.Shift { 0 } else { 1 }
+            v.tell(if old.stage == Stage.Shift { "Welcome back. The clock is stopped" } else { "Welcome back" }, .Plain, .Closed)
+            old
+        }
+        .None => World.fresh(seed, 10),
+    }
+    Game { world: move world, view: move v, pen: Pen.new(), hits: [] }
+}
+
+pub fn Game.resize(mut g: Game, w: f64, h: f64) {
+    g.view.w = std.f64.max(w, 280.0)
+    g.view.h = std.f64.max(h, 280.0)
+}
+
+/// Moves time on and draws the frame.
+pub fn Game.frame(mut g: Game, dt: f64) {
+    let real = std.f64.clamp(dt, 0.0, 0.1)
+    g.view.clock += real
+    let stopped = g.view.title || g.view.panel == Panel.ConfirmNew || g.view.panel == Panel.Help || g.view.panel == Panel.Rules
+    if g.world.stage == Stage.Shift && !stopped && g.view.speed > 0 {
+        let ev: Vec<Event> = []
+        let rate = match g.view.speed { 1 => 1.4, _ => 5.5 }
+        g.world.step(real * rate, mut ev)
+        g.react(ev)
+        if g.world.stage == Stage.Turnover { g.show(.Closed) }
+        g.play_music(real)
+    }
+    for i in 0..g.view.notes.len() { g.view.notes[i].left -= real }
+    g.view.notes.retain { n => n.left > 0.0 }
+    g.view.flash = std.f64.max(g.view.flash - real * 2.5, 0.0)
+    g.view.shake = std.f64.max(g.view.shake - real * 1.6, 0.0)
+    // Panels about something that has gone close themselves.
+    match g.view.panel {
+        .Crew(id) => {
+            let open = match g.world.job_index(id) { .Some(i) => g.world.jobs[i].state == State.Open, .None => false }
+            if !open { g.view.panel = g.view.back }
+        }
+        .Swap(id) => {
+            let open = match g.world.line_index(id) { .Some(i) => g.world.lines[i].fate == Fate.Set, .None => false }
+            if !open { g.view.panel = .Closed }
+        }
+        _ => {}
+    }
+    g.paint()
+}
+
+pub fn Game.show(mut g: Game, p: Panel) {
+    if g.view.panel != p { g.view.scroll = 0.0 }
+    g.view.panel = p
+}
+
+// ── The rules' news ─────────────────────────────────────────────────────────────────────────────
+
+pub fn Game.num(g: Game, tail: u64) -> u64 { g.world.tails[tail].num }
+
+priv fn Game.line_name(g: Game, id: u64) -> str {
+    match g.world.line_index(id) { .Some(i) => g.world.lines[i].called(), .None => "A line" }
+}
+
+pub fn Game.react(mut g: Game, ev: Vec<Event>) {
+    for e in ev {
+        match e {
+            .Sent(_) => {}
+            .Began(_) => {}
+            .Taxi(_) => { g.view.sounds.push(11) }
+            .Done { work, tail, sys } => {
+                g.view.sounds.push(3)
+                if work == Work.Fix { g.view.tell("${g.num(tail)}: ${sys.label()} fixed", .Good, .Jet(tail)) }
+                if work == Work.Release { g.view.sounds.push(13) }
+            }
+            .Radio(id) => {
+                if g.world.job_index(id) is .Some(i) {
+                    let j = g.world.jobs[i]
+                    g.view.tell("${g.num(j.tail)}: ${g.asks(j)}", .Bad, .Radio)
+                    g.view.sounds.push(4)
+                    if g.view.speed > 1 { g.view.speed = 1 }
+                }
+            }
+            .Off { line, late } => {
+                g.view.sounds.push(5)
+                g.view.shake = 0.5
+                g.view.tell(if late { "${g.line_name(line)} is off, late" } else { "${g.line_name(line)} is off on time" }, if late { .Bad } else { .Good }, .Closed)
+            }
+            .Landed { tail, code, ife, sys } => {
+                let n = g.num(tail)
+                if ife {
+                    g.view.tell("$n landed with an in-flight emergency: ${sys.label()}", .Bad, .Jet(tail))
+                    g.view.sounds.push(6)
+                    if g.view.speed > 1 { g.view.speed = 1 }
+                } else if code == 3 {
+                    g.view.tell("$n landed Code 3: ${sys.label()}", .Bad, .Jet(tail))
+                    g.view.sounds.push(4)
+                } else if code == 2 { g.view.tell("$n landed Code 2: ${sys.label()}", .Plain, .Jet(tail)) } else {
+                    g.view.tell("$n landed Code 1", .Good, .Jet(tail))
+                }
+            }
+            .Lost(id) => {
+                let why = match g.world.line_index(id) {
+                    .Some(i) => match g.world.lines[i].fate { .Weather => "cancelled for weather", .Ops => "cancelled by operations", _ => "is a maintenance non-delivery" },
+                    .None => "is lost",
+                }
+                g.view.tell("${g.line_name(id)} $why", .Bad, .Closed)
+                g.view.sounds.push(8)
+            }
+            .StormStarts => {
+                g.view.tell("Lightning within 5. The line is clear", .Bad, .Closed)
+                g.view.flash = 1.0
+                g.view.sounds.push(7)
+            }
+            .StormEnds => { g.view.tell("Lightning warning lifted. Back to work", .Good, .Closed) }
+            .ToolLost(t) => {
+                g.view.tell("${g.num(t)}: a tool is missing. Red X until it is found", .Bad, .Jet(t))
+                g.view.sounds.push(6)
+                if g.view.speed > 1 { g.view.speed = 1 }
+            }
+            .CalledAway(id) => {
+                if g.world.person_index(id) is .Some(i) {
+                    let q = g.world.people[i]
+                    g.view.tell("${q.rank()} ${q.called()} has an appointment until ${hhmm(q.away)}", .Plain, .People)
+                }
+            }
+            .CartBroke(id) => { for u in g.world.units { if u.id == id { g.view.tell("${u.kind.label()} is down until ${hhmm(u.away)}", .Plain, .People) } } }
+            .Caught(t) => {
+                g.view.tell("Quality assurance caught the skipped step on ${g.num(t)}. Start again", .Bad, .Jet(t))
+                g.view.sounds.push(8)
+            }
+            .Upgraded(id) => {
+                if g.world.person_index(id) is .Some(i) { g.view.tell("${g.world.people[i].called()} earned the 5-level", .Good, .People) }
+                g.view.sounds.push(9)
+            }
+            .Miracle(id) => {
+                g.view.tell("A small miracle: ${g.line_name(id)} made it anyway", .Good, .Closed)
+                g.view.sounds.push(9)
+            }
+            .AllHome => { g.view.tell("Last jet is home", .Good, .Closed) }
+        }
+    }
+}
+
+/// What a held crew says on the radio.
+pub fn Game.asks(g: Game, j: Job) -> str {
+    match j.hold {
+        .Hand => "Need another pair of hands from ${j.want_shop.word()}",
+        .Gear => "This one quit. Need a ${j.want_gear.label().lower()}",
+        .Inspect => "Ready for a Red X inspector",
+        .Run => "Need someone cleared to run the engine",
+        .Part => "Bad part. Supply quotes ${wait_text(j.quote)}",
+        .RedBall => "Red Ball! ${g.ball_name(j.tail)} fault with the engine running",
+        .Choice => "Last step needs a re-check. Do it, or skip it?",
+        .Clear => if j.work == Work.Search { "Tool not found yet. Widening the search" } else { "Back to work" },
+    }
+}
+
+priv fn Game.ball_name(g: Game, tail: u64) -> str {
+    for j in g.world.jobs { if j.tail == tail && j.redball { return j.sys.label() } }
+    "Unknown"
+}
+
+pub fn wait_text(mins: f64) -> str {
+    if mins > 700.0 { "tomorrow" } else if mins >= 90.0 { "${(mins / 60.0 + 0.5).to_u64()} hours" } else { "${mins.to_u64()} minutes" }
+}
+
+/// Crews stopped and waiting for an answer.
+pub fn Game.calls(g: Game) -> Vec<Job> {
+    let out: Vec<Job> = []
+    for j in g.world.jobs {
+        if j.state != State.Held || g.world.answered(j) { continue }
+        if j.hold == Hold.RedBall {
+            let sent = true
+            for o in g.world.jobs { if o.tail == j.tail && o.redball && o.state == State.Open { sent = false } }
+            if sent { continue }
+        }
+        out.push(j)
+    }
+    out
+}
+
+// ── Music ───────────────────────────────────────────────────────────────────────────────────────
+
+const ROOTS: [f64; 4] = [50.0, 57.0, 59.0, 55.0]
+const THIRDS: [f64; 4] = [54.0, 61.0, 62.0, 59.0]
+const FIFTHS: [f64; 4] = [57.0, 64.0, 66.0, 62.0]
+
+/// Every kind of work is an instrument. A crew that stops falls silent, so a good day sounds full.
+priv fn Game.play_music(mut g: Game, dt: f64) {
+    g.view.beat_in -= dt
+    if g.view.beat_in > 0.0 { return }
+    g.view.beat_in += 0.25
+    g.view.beat += 1
+    if g.view.quiet > 0 { return }
+    let on: [i64; 7] = [0, 0, 0, 0, 0, 0, 0]
+    for j in g.world.jobs { if j.state == State.Working && !(g.world.storm && g.world.outdoors(j)) { on[family(j.work)] += 1 } }
+    let up: i64 = 0
+    for t in g.world.tails { if t.place == Place.Air { up += 1 } }
+    let b = g.view.beat
+    let step = b % 8
+    let bar = b / 8 % 4
+    let root: f64 = ROOTS[bar]
+    let third: f64 = THIRDS[bar]
+    let fifth: f64 = FIFTHS[bar]
+    let chord: [f64; 4] = [root + 12.0, third + 12.0, fifth + 12.0, root + 24.0]
+    if on[0] > 0 && step % 2 == 0 { g.pen.note(0, chord[(step / 2 + bar) % 4], 0.30, 0.5) }
+    if on[0] > 2 && step % 2 == 1 { g.pen.note(0, chord[(step / 2 + 2) % 4] + 12.0, 0.18, 0.4) }
+    if on[1] > 0 && (step == 0 || step == 3 || step == 6) { g.pen.note(1, root - 12.0, 0.42, 0.34) }
+    if on[2] > 0 && step % 4 == 0 { g.pen.note(2, 40.0, 0.5, 0.2) }
+    if on[2] > 0 && step % 4 == 2 { g.pen.note(3, 60.0, 0.16, 0.08) }
+    if on[3] > 0 && step == 5 { g.pen.note(4, chord[3] + 12.0, 0.18, 1.2) }
+    if on[4] > 0 && step % 2 == 1 { g.pen.note(5, chord[(step + bar) % 4], 0.16, 0.22) }
+    if on[4] > 1 && step == 4 { g.pen.note(5, fifth + 24.0, 0.14, 0.3) }
+    if on[5] > 0 { g.pen.note(3, 60.0, 0.05 + 0.02 * step.to_f64(), 0.05) }
+    if on[6] > 0 && step == 0 { g.pen.note(6, third, 0.12, 1.9) }
+    if up > 0 && step == 0 {
+        g.pen.note(6, root + 12.0, 0.13, 2.0)
+        g.pen.note(6, fifth + 12.0, 0.11, 2.0)
+        if up > 3 { g.pen.note(6, third + 24.0, 0.08, 2.0) }
+    }
+}
+
+// ── Input ───────────────────────────────────────────────────────────────────────────────────────
+
+priv fn Game.hit_at(g: Game, x: f64, y: f64) -> Option<Act> {
+    let found: Option<Act> = .None
+    for h in g.hits { if x >= h.x && y >= h.y && x < h.x + h.w && y < h.y + h.h { found = .Some(h.act) } }
+    found
+}
+
+pub fn Game.press(mut g: Game, x: f64, y: f64) {
+    g.view.down = true
+    g.view.moved = false
+    g.view.from_x = x
+    g.view.from_y = y
+    g.view.at_y = y
+}
+pub fn Game.drag(mut g: Game, x: f64, y: f64) {
+    if !g.view.down { return }
+    if std.f64.hypot(x - g.view.from_x, y - g.view.from_y) > 9.0 { g.view.moved = true }
+    if g.view.moved { g.wheel(g.view.at_y - y) }
+    g.view.at_y = y
+}
+pub fn Game.cancel(mut g: Game) { g.view.down = false }
+pub fn Game.release(mut g: Game, x: f64, y: f64) {
+    if !g.view.down { return }
+    g.view.down = false
+    if g.view.moved { return }
+    if g.hit_at(x, y) is .Some(act) { g.act(act) }
+}
+pub fn Game.wheel(mut g: Game, by: f64) { g.view.scroll = std.f64.clamp(g.view.scroll + by, 0.0, std.f64.max(g.view.scroll_max, 0.0)) }
+
+/// Keys the page passes on.
+pub fn Game.key(mut g: Game, code: u32) {
+    if g.view.title { return }
+    let shift = g.world.stage == Stage.Shift
+    match code {
+        3 => { g.wheel(-60.0) }
+        4 => { g.wheel(60.0) }
+        8 => { if shift { g.act(.Show(Panel.People)) } }
+        9 => { if shift { g.act(.Show(Panel.Radio)) } }
+        10 => { if shift { g.act(.Speed) } }
+        11 => { g.act(.Close) }
+        12 => { if shift { g.act(.Score) } }
+        _ => {}
+    }
+}
+
+pub fn Game.act(mut g: Game, act: Act) {
+    let ev: Vec<Event> = []
+    let sound: u64 = 1
+    match act {
+        .Nothing => { return }
+        .Begin(days) => {
+            if days != g.world.days || g.world.stage != Stage.Plan { g.world = World.fresh(g.world.seed, days) }
+            g.view.title = false
+            g.view.chosen_day = 1
+            g.view.scroll = 0.0
+        }
+        .Show(p) => {
+            if g.view.panel == p { g.show(.Closed) } else {
+                if p is .Crew(id) {
+                    g.view.back = g.view.panel
+                    g.view.picked = match g.world.job_index(id) { .Some(i) => g.world.best_crew(g.world.jobs[i]), .None => [] }
+                }
+                g.show(p)
+            }
+        }
+        .Close => { g.show(match g.view.panel { .Crew(_) => g.view.back, .Rules => Panel.Help, _ => Panel.Closed }) }
+        .Pick(t) => { g.show(if g.view.panel == Panel.Jet(t) { Panel.Closed } else { Panel.Jet(t) }) }
+        .Send(id) => {
+            if g.world.job_index(id) is .Some(i) {
+                let j = g.world.jobs[i]
+                if g.world.why_not(j) is .Some(why) {
+                    g.view.tell(why, .Bad, .Closed)
+                    sound = 14
+                } else if g.world.send_best(id, mut ev) { sound = 2 }
+            }
+        }
+        .Toggle(id) => {
+            if g.view.picked.contains(id) { g.view.picked.retain { x => x != id } } else { g.view.picked.push(id) }
+        }
+        .SendPicked(id) => {
+            let ids = g.view.picked.clone()
+            if g.world.send(id, ids, mut ev) {
+                sound = 2
+                g.show(g.view.back)
+            } else { sound = 14 }
+        }
+        .Answer(id) => {
+            if g.world.answer(id) { sound = 2 } else {
+                sound = 14
+                g.view.tell("Nobody free to send yet", .Bad, .People)
+            }
+        }
+        .Cann(id) => { if g.world.cann(id) { sound = 2 } else { sound = 14 } }
+        .Book(id) => { let _ = g.world.choose(id, false, mut ev) }
+        .Skip(id) => { let _ = g.world.choose(id, true, mut ev) }
+        .RedBall(t) => {
+            for id in [j.id for j in g.world.jobs if j.tail == t && j.redball && j.state == State.Open] {
+                if g.world.send_best(id, mut ev) { sound = 2 } else {
+                    sound = 14
+                    g.view.tell("No specialist or tool kit is free", .Bad, .People)
+                }
+            }
+        }
+        .Step(id) => {
+            if g.world.job_index(id) is .Some(i) {
+                let t = g.world.jobs[i].tail
+                if g.world.line_of(t) is .Some(l) { if g.world.spare_for(l) is .Some(s) { if g.world.swap(l.id, s) {
+                    sound = 2
+                    g.view.tell("${l.called()} steps to ${g.num(s)}", .Plain, .Jet(s))
+                } } }
+            }
+        }
+        .Flow(t) => {
+            if g.world.set_flow(t) { sound = 2 } else {
+                sound = 14
+                g.view.tell("All $EXPEDITERS expediters are busy", .Bad, .Closed)
+            }
+        }
+        .SwapTo { line, tail } => {
+            if g.world.swap(line, tail) {
+                sound = 2
+                g.show(if g.world.stage == Stage.Shift { Panel.Jet(tail) } else { Panel.Closed })
+            } else { sound = 14 }
+        }
+        .Speed => { g.view.speed = match g.view.speed { 0 => 1, 1 => 2, _ => 0 } }
+        .Sound => { g.view.quiet = (g.view.quiet + 1) % 3 }
+        .Score => { g.view.score = !g.view.score }
+        .Day(d) => { g.view.chosen_day = d }
+        .Adjust { what, by } => { g.world.adjust(g.view.chosen_day, what, by) }
+        .Slide { due, by } => { g.world.slide(due, by) }
+        .Draft => { g.world.draft() }
+        .Publish => {
+            g.world.open_day()
+            g.view.scroll = 0.0
+            sound = 13
+        }
+        .Replan => {
+            if g.world.stage == Stage.Brief {
+                g.world.stage = .Plan
+                g.view.chosen_day = g.world.day
+                g.view.scroll = 0.0
+            }
+        }
+        .StartShift => {
+            g.world.start_shift()
+            g.view.speed = 1
+            g.view.scroll = 0.0
+            g.show(.Closed)
+            sound = 13
+        }
+        .EndShift => { let _ = g.world.call_it() }
+        .First(t) => { g.world.tails[t].first = !g.world.tails[t].first }
+        .HandOver => {
+            g.world.run_night()
+            g.view.scroll = 0.0
+            g.view.notes.clear()
+            sound = if g.world.stage == Stage.Report && g.world.month.flown >= g.world.contract { 10 } else { 13 }
+        }
+        .NewMonth => {
+            let seed = std.rand.splitmix_word(g.world.seed, g.world.rolls + (g.view.clock * 1000.0).to_u64()) % (1 << 48)
+            g.world = World.fresh(seed, g.world.days)
+            g.view.title = true
+            g.view.notes.clear()
+            g.show(.Closed)
+        }
+    }
+    g.view.sounds.push(sound)
+    g.react(ev)
+}

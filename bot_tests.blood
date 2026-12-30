@@ -1,0 +1,73 @@
+/// A steady player, to measure pacing and check that the month can be won.
+namespace prosuper
+
+/// How the bot plays: `quick` answers every call at once, otherwise it looks round every few minutes.
+pub fn manage(mut w: World, every: u64, mut ev: Vec<Event>) {
+    for t in 0..FLEET { if w.has_line(t) && !w.tails[t].flow { let _ = w.set_flow(t) } }
+    for id in [j.id for j in w.jobs if j.state == State.Held] {
+        let .Some(i) = w.job_index(id) else { continue }
+        let j = w.jobs[i]
+        if j.hold == Hold.Choice { let _ = w.choose(id, false, mut ev) }
+        else if j.hold == Hold.Part {
+            let busy = w.has_line(j.tail)
+            if j.quote > 200.0 && busy { if !w.cann(id) { let _ = w.answer(id) } } else { let _ = w.answer(id) }
+        } else if j.hold == Hold.RedBall {
+            for r in [o.id for o in w.jobs if o.redball && o.tail == j.tail] { let _ = w.send_best(r, mut ev) }
+        } else { let _ = w.answer(id) }
+    }
+    // Swap jets that cannot make their line.
+    for l in [l for l in w.lines if l.fate == Fate.Set && l.tail >= 0] {
+        let t = l.tail.to_u64()
+        if w.grounded(t) && w.clock > l.at - 100.0 { if w.spare_for(l) is .Some(s) { let _ = w.swap(l.id, s) } }
+    }
+    for l in [l for l in w.lines if l.fate == Fate.Set && l.tail < 0] { if w.spare_for(l) is .Some(s) { let _ = w.swap(l.id, s) } }
+    // Soonest takeoff first, then everything else.
+    let order: Vec<u64> = []
+    for l in w.lines { if l.fate == Fate.Set && l.tail >= 0 && !order.contains(l.tail.to_u64()) { order.push(l.tail.to_u64()) } }
+    for t in 0..FLEET { if !order.contains(t) { order.push(t) } }
+    for t in order {
+        for id in [j.id for j in w.jobs if j.tail == t && j.state == State.Open] { let _ = w.send_best(id, mut ev) }
+    }
+    let _ = every
+}
+
+pub fn World.play_day(mut w: World, every: u64) -> Vec<Event> {
+    let all: Vec<Event> = []
+    if w.stage == Stage.Plan { w.open_day() }
+    w.start_shift()
+    let m: u64 = 0
+    while w.stage == Stage.Shift && m < 900 {
+        let ev: Vec<Event> = []
+        if m % every == 0 { manage(mut w, every, mut ev) }
+        w.step(1.0, mut ev)
+        for e in ev { all.push(e) }
+        if w.home && w.clock > 900.0 { let _ = w.call_it() }
+        m += 1
+    }
+    for j in w.jobs { if j.redx { w.tails[j.tail].first = true } }
+    all
+}
+
+@tag("slow")
+test "a steady player can meet the contract" (seed: u64) {
+    for (every, days) in [(2u64, 10i64), (12, 10), (4, 5), (4, 20)] {
+        let w = World.fresh(seed + 100, days)
+        w.draft()
+        let worry = w.plan_worry() ?? "none"
+        let first = w.plan[0].pattern()
+        let line = ""
+        while w.stage != Stage.Report {
+            let _ = w.play_day(every)
+            assert w.sound()
+            line = "$line ${w.today.flown}/${w.lines.len()}"
+            w.run_night()
+            assert w.sound()
+            if w.stage == Stage.Brief && w.scheduled() < w.to_schedule() { w.draft() 
+                w.open_day() }
+        }
+        let m = w.month
+        // Luck may cost a month, but never more than a tenth of it.
+        assert m.flown * 10 >= w.contract * 9
+        let _ = dbg("BOT s$seed e$every d$days $first [$worry] flown ${m.flown}/${w.contract} mnd ${m.mnd} late ${m.late} wx ${m.weather} ops ${m.ops} brk ${m.breaks} quick ${m.quick} ife ${m.ifes} cann ${m.canns} abort ${m.aborts} mir ${m.miracles} mc ${m.mc().to_u64()} fse ${m.fse().to_u64()} fix ${m.fix().to_u64()} mse ${m.mse().to_u64()} | $line")
+    }
+}

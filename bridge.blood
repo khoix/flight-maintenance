@@ -1,0 +1,70 @@
+/// The functions the page calls. A game lives in a box that the page holds by number.
+namespace prosuper
+
+@export("ps_new")
+pub fn ps_new(seed: u64, save: [u8]) -> u64 {
+    let text = std.bytes.to_str(save) ?? ""
+    std.hot.box_new(Game.start(seed, text))
+}
+
+@export("ps_drop")
+pub fn ps_drop(h: u64) { std.hot.box_drop<Game>(h) }
+
+@export("ps_size")
+pub fn ps_size(h: u64, w: f64, tall: f64, calm: u32) {
+    let g = std.hot.box_take<Game>(h)
+    g.view.calm = calm != 0
+    g.resize(w, tall)
+    std.hot.box_put(h, move g)
+}
+
+/// Runs one frame. Answers how many drawing numbers it made.
+@export("ps_frame")
+pub fn ps_frame(h: u64, dt: f64) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    g.frame(dt)
+    let n = g.pen.ops.len().to_u32()
+    std.hot.box_put(h, move g)
+    n
+}
+
+/// Copies the drawing out. Answers how many bytes of text go with it.
+@export("ps_ops")
+pub fn ps_ops(h: u64, mut ops: [f64], mut text: [u8]) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    let n = std.num.min(ops.len(), g.pen.ops.len())
+    for i in 0..n { ops[i] = g.pen.ops[i] }
+    let from = g.pen.text.view_of()
+    let m = std.num.min(text.len(), from.len())
+    for i in 0..m { text[i] = from[i] }
+    let all = g.pen.text.len().to_u32()
+    std.hot.box_put(h, move g)
+    all
+}
+
+/// One pointer or key event: 0 press, 1 drag, 2 release, 3 cancel, 4 wheel by `by`, 5 key `by`.
+@export("ps_input")
+pub fn ps_input(h: u64, kind: u32, x: f64, y: f64, by: f64) {
+    let g = std.hot.box_take<Game>(h)
+    match kind {
+        0 => { g.press(x, y) }
+        1 => { g.drag(x, y) }
+        2 => { g.release(x, y) }
+        3 => { g.cancel() }
+        4 => { g.wheel(by) }
+        5 => { g.key(by.to_u32()) }
+        _ => {}
+    }
+    std.hot.box_put(h, move g)
+}
+
+/// Writes the save and answers its length in bytes. A buffer that is too small gets nothing.
+@export("ps_save")
+pub fn ps_save(h: u64, mut out: [u8]) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    let text = g.world.save()
+    let bytes = std.bytes.of_str(text)
+    if bytes.len() <= out.len() { for i in 0..bytes.len() { out[i] = bytes[i] } }
+    std.hot.box_put(h, move g)
+    bytes.len().to_u32()
+}

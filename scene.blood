@@ -1,0 +1,438 @@
+/// The flightline from above: runway, taxiway, twelve spots, the shops, and everything that moves.
+namespace prosuper
+
+pub const INK: u32 = 0x18222bff
+pub const PAPER: u32 = 0xf3ebd8ff
+pub const RULE: u32 = 0xd6c9abff
+pub const CREAM: u32 = 0xfbf5e6ff
+pub const DIM: u32 = 0x5d6568ff
+/// The reflective belt.
+pub const BELT: u32 = 0xd3f03fff
+pub const REDX: u32 = 0xc5281cff
+pub const AMBER: u32 = 0xf0a92eff
+pub const GOOD: u32 = 0x2c7a4bff
+
+/// Where the flightline sits on the screen, and its grid.
+@derive(Copy)
+pub struct Ramp { pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub cols: u64, pub rows: u64 }
+
+pub fn Ramp.fit(x: f64, y: f64, w: f64, h: f64) -> Ramp {
+    let four = std.f64.min(w / 4.0, h * 0.58 / 3.0)
+    let six = std.f64.min(w / 6.0, h * 0.58 / 2.0)
+    if four >= six { Ramp { x, y, w, h, cols: 4, rows: 3 } } else { Ramp { x, y, w, h, cols: 6, rows: 2 } }
+}
+pub fn Ramp.cell(r: Ramp) -> (f64, f64) { (r.w / r.cols.to_f64(), r.h * 0.58 / r.rows.to_f64()) }
+pub fn Ramp.spot(r: Ramp, tail: u64) -> (f64, f64) {
+    let (cw, ch) = r.cell()
+    (r.x + ((tail % r.cols).to_f64() + 0.46) * cw, r.y + r.h * 0.275 + ((tail / r.cols).to_f64() + 0.44) * ch)
+}
+pub fn Ramp.size(r: Ramp) -> f64 {
+    let (cw, ch) = r.cell()
+    std.f64.min(cw * 0.40, ch * 0.36)
+}
+priv fn Ramp.lane(r: Ramp, tail: u64) -> f64 {
+    let (cw, _) = r.cell()
+    r.x + ((tail % r.cols).to_f64() + 0.965) * cw
+}
+pub fn Ramp.runway(r: Ramp) -> f64 { r.y + r.h * 0.075 }
+pub fn Ramp.taxiway(r: Ramp) -> f64 { r.y + r.h * 0.215 }
+pub fn Ramp.road(r: Ramp) -> f64 { r.y + r.h * 0.885 }
+
+/// A place part way along a path, and which way it is heading in radians, 0 pointing up.
+priv fn along(pts: [(f64, f64)], t: f64) -> (f64, f64, f64) {
+    let total: f64 = 0.0
+    for i in 1..pts.len() { total += std.f64.hypot(pts[i].0 - pts[i - 1].0, pts[i].1 - pts[i - 1].1) }
+    let want: f64 = total * std.f64.clamp(t, 0.0, 1.0)
+    let turn: f64 = 0.0
+    for i in 1..pts.len() {
+        let dx = pts[i].0 - pts[i - 1].0
+        let dy = pts[i].1 - pts[i - 1].1
+        let d = std.f64.hypot(dx, dy)
+        if d < 0.01 { continue }
+        turn = std.f64.atan2(dx, -dy)
+        if want <= d { return (pts[i - 1].0 + dx * want / d, pts[i - 1].1 + dy * want / d, turn) }
+        want -= d
+    }
+    let end = pts[pts.len() - 1]
+    (end.0, end.1, turn)
+}
+
+/// Where a jet is right now: x, y, heading, size and how high off the ground.
+pub fn Ramp.jet_at(r: Ramp, tail: u64, t: Tail) -> Option<(f64, f64, f64, f64, f64)> {
+    let (sx, sy) = r.spot(tail)
+    let lane = r.lane(tail)
+    let s = r.size()
+    let left = r.x + r.w * 0.05
+    let right = r.x + r.w * 0.95
+    let (rw, tw) = (r.runway(), r.taxiway())
+    match t.place {
+        .Spot => .Some((sx, sy, 0.0, s, 0.0)),
+        .TaxiOut => {
+            let (x, y, a) = along([(sx, sy), (sx, sy - s * 0.5), (lane, sy - s * 1.1), (lane, tw), (left, tw), (left, rw)], t.t / TAXI)
+            .Some((x, y, a, s, 0.0))
+        }
+        .Ready => .Some((left, rw + r.h * 0.012, 1.5708, s, 0.0)),
+        .Roll => {
+            let k = t.t / ROLL
+            .Some((left + (r.w * 1.15) * k * k, rw - std.f64.max(k - 0.6, 0.0) * r.h * 0.10, 1.5708, s * (1.0 + std.f64.max(k - 0.6, 0.0) * 0.7), std.f64.max(k - 0.6, 0.0) * 2.5))
+        }
+        .Air => .None,
+        .Landing => {
+            let k = std.f64.clamp(t.t / ROLL, 0.0, 1.0)
+            let ease = 1.0 - (1.0 - k) * (1.0 - k)
+            let high = std.f64.max(0.35 - k, 0.0)
+            .Some((r.x - r.w * 0.15 + (right - r.x + r.w * 0.15) * ease, rw - high * r.h * 0.12, 1.5708, s * (1.0 + high), high * 3.0))
+        }
+        .TaxiIn => {
+            let (x, y, a) = along([(right, rw), (right, tw), (lane, tw), (lane, sy + s * 0.9), (sx, sy + s * 0.9), (sx, sy)], t.t / 5.0)
+            .Some((x, y, a, s, 0.0))
+        }
+    }
+}
+
+priv fn Ramp.shop_x(r: Ramp, s: Shop) -> f64 {
+    let at = match s {
+        .Crew => 0.30, .Weapons => 0.44, .Avionics | .Electric => 0.52, .Engines | .Hydro | .Fuels | .Egress | .Skins => 0.13, .Lab => 0.62, .Pol => 0.90, .Nobody => 0.5,
+    }
+    r.x + r.w * at
+}
+priv fn Ramp.gear_x(r: Ramp, g: Gear) -> f64 {
+    let at = match g { .Truck => 0.90, .Kit => 0.32, .Jammer => 0.46, .Lox => 0.80, _ => 0.72 }
+    r.x + r.w * at
+}
+
+pub fn family(k: Work) -> u64 {
+    match k {
+        .Preflight | .Thruflight | .Release => 0,
+        .Service | .Refuel => 1,
+        .Load | .Config => 2,
+        .Oil => 3,
+        .Fix | .Search => 4,
+        .Launch | .Recover => 5,
+        _ => 6,
+    }
+}
+pub const HUES: [u32; 7] = [0xf0a92eff, 0x4aa3d8ff, 0xe8603cff, 0x7db55aff, 0xa584e6ff, 0xfbf5e6ff, 0x45b8a5ff]
+/// Darker partners of the same hues, for ink on paper.
+pub const DEEP: [u32; 7] = [0x9a5f00ff, 0x1c6797ff, 0xb03a18ff, 0x3f7420ff, 0x6a45b5ff, 0x3b4650ff, 0x127463ff]
+
+pub fn shop_hue(s: Shop) -> u32 {
+    match s {
+        .Crew => 0xf0a92eff, .Weapons => 0xe8603cff, .Pol => 0x4aa3d8ff, .Lab => 0x7db55aff, .Avionics | .Electric => 0xa584e6ff,
+        .Engines => 0xe58ab0ff, .Hydro | .Fuels => 0x45b8a5ff, _ => 0xd9d2bfff,
+    }
+}
+
+// ── Drawing ─────────────────────────────────────────────────────────────────────────────────────
+
+const SKINS: [u32; 4] = [0xf2c9a1ff, 0xc98a5cff, 0x8a5a3aff, 0x5a3825ff]
+
+/// 0 in daylight, up to 1 in the dark.
+pub fn darkness(clock: f64) -> f64 {
+    let dawn = std.f64.clamp((450.0 - clock) / 90.0, 0.0, 1.0)
+    let dusk = std.f64.clamp((clock - 1040.0) / 110.0, 0.0, 1.0)
+    std.f64.max(dawn, dusk)
+}
+
+pub fn draw_ground(mut p: Pen, r: Ramp, w: World) {
+    p.rect(r.x, r.y, r.w, r.h, 0x6d8259ff)
+    for i in 0..60u64 { p.round(r.x + grain(i, 5) * r.w, r.y + grain(i, 6) * r.h * 0.26, 10.0 + 26.0 * grain(i, 7), 3.0, 1.5, if i % 2 == 0 { 0x7c9166ff } else { 0x61764fff }) }
+    // Runway.
+    let ry = r.runway()
+    let rh = r.h * 0.095
+    p.rect(r.x, ry - rh * 0.5, r.w, rh, 0x3a424aff)
+    p.rect(r.x, ry - rh * 0.44, r.w, 1.5, 0xe9e4d4b0)
+    p.rect(r.x, ry + rh * 0.44 - 1.5, r.w, 1.5, 0xe9e4d4b0)
+    let n = (r.w / 34.0).to_u64()
+    for i in 4..n { p.rect(r.x + i.to_f64() * 34.0, ry - 1.0, 18.0, 2.0, 0xe9e4d4d0) }
+    for i in 0..5u64 { p.rect(r.x + r.w * 0.02, ry - rh * 0.34 + i.to_f64() * rh * 0.155, r.w * 0.035, rh * 0.07, 0xe9e4d4d0) }
+    p.turn(r.x + r.w * 0.105, ry, 1.0, 1.5708)
+    p.say("09", 0.0, 5.0, std.f64.min(rh * 0.42, 20.0), .Display, .Centre, 40.0, 0xe9e4d4d0)
+    p.pop()
+    for i in 0..n / 2 + 1 { for side in 0..2u64 { p.circle(r.x + i.to_f64() * 68.0, ry + (if side == 0 { -rh * 0.54 } else { rh * 0.54 }), 1.6, 0xffe9a0ff) } }
+    // Taxiway and its links.
+    let ty = r.taxiway()
+    p.rect(r.x, ty - r.h * 0.026, r.w, r.h * 0.052, 0x565f66ff)
+    p.rect(r.x + r.w * 0.03, ry, r.w * 0.04, ty - ry, 0x565f66ff)
+    p.rect(r.x + r.w * 0.93, ry + rh * 0.5, r.w * 0.04, ty - ry - rh * 0.5, 0x565f66ff)
+    p.rect(r.x, ty - 0.8, r.w, 1.6, 0xe8c23aff)
+    // Ramp.
+    let top = r.y + r.h * 0.255
+    let tall = r.h * 0.60
+    p.rect(r.x, top, r.w, tall, 0xa3a59fff)
+    let slab = 46.0
+    for i in 0..(r.w / slab).to_u64() + 1 { p.rect(r.x + i.to_f64() * slab, top, 1.0, tall, 0x91938dff) }
+    for i in 0..(tall / slab).to_u64() + 1 { p.rect(r.x, top + i.to_f64() * slab, r.w, 1.0, 0x91938dff) }
+    p.rect(r.x, top, r.w, 2.5, 0xc5281cff)
+    for t in 0..FLEET {
+        let (sx, sy) = r.spot(t)
+        let s = r.size()
+        let lane = r.lane(t)
+        p.line(sx, sy - s * 0.5, lane, sy - s * 1.1, 1.4, 0xe8c23aa0)
+        if t < r.cols { p.line(lane, ty, lane, top + tall, 1.4, 0xe8c23aa0) }
+        p.circle(sx + s * 0.35, sy + s * 0.55, s * 0.09, 0x7a7c7680)
+    }
+    // Service road and shops.
+    let road = r.road()
+    p.rect(r.x, r.y + r.h * 0.855, r.w, r.h * 0.06, 0x4a535bff)
+    for i in 0..(r.w / 30.0).to_u64() + 1 { p.rect(r.x + i.to_f64() * 30.0, road - 0.7, 14.0, 1.4, 0xe9e4d490) }
+    let by = r.y + r.h * 0.922
+    let bh = r.h * 0.078
+    let shops: [(str, f64, f64, u32); 6] = [
+        ("Backshop", 0.015, 0.215, 0x8a5a44ff), ("Tools", 0.25, 0.13, 0xb0703cff), ("Weapons", 0.395, 0.125, 0x7e4038ff),
+        ("NDI", 0.535, 0.09, 0x4f7a4aff), ("AGE", 0.64, 0.14, 0xb48a2aff), ("POL", 0.795, 0.19, 0x2f6f96ff),
+    ]
+    for (name, at, wide, c) in shops {
+        let x = r.x + r.w * at
+        let ww = r.w * wide
+        p.rect(x + 3.0, by + 3.0, ww, bh, 0x00000030)
+        p.rect(x, by, ww, bh, c)
+        p.rect(x, by, ww, bh * 0.16, mix(c, 0xffffffff, 0.25))
+        let doors = (ww / 26.0).to_u64()
+        for d in 0..doors { p.rect(x + 4.0 + d.to_f64() * 26.0, by + bh * 0.16, 18.0, bh * 0.16, 0x1b2228c0) }
+        p.say(name, x + ww * 0.5, by + bh * 0.80, std.f64.clamp(bh * 0.36, 12.0, 17.0), .Bold, .Centre, ww - 4.0, CREAM)
+    }
+    // Morning and evening light falls on the ground only, so jets and crews stay easy to read.
+    let dark = darkness(w.clock)
+    if dark > 0.0 {
+        p.rect(r.x, r.y, r.w, r.h, fade(0x101c3cff, dark * 0.46))
+        for i in 0..4u64 { p.glow(r.x + r.w * (0.14 + 0.24 * i.to_f64()), r.y + r.h * (if i % 2 == 0 { 0.42 } else { 0.66 }), r.w * 0.22 + 40.0, fade(0xffe2a0ff, dark * 0.26)) }
+    } else if w.clock < 520.0 { p.rect(r.x, r.y, r.w, r.h, fade(0xffb067ff, (520.0 - w.clock) / 70.0 * 0.12)) }
+}
+
+/// A top-down fighter, nose up, about two units long.
+pub fn draw_jet(mut p: Pen, t: Tail, x: f64, y: f64, s: f64, angle: f64, high: f64, burn: f64) {
+    if high > 0.0 { jet_shape(mut p, x + high * 14.0, y + high * 26.0, s * 0.95, angle, 0x00000038, 0x00000038, 0x00000038) } else {
+        jet_shape(mut p, x + 2.5, y + 3.5, s, angle, 0x00000030, 0x00000030, 0x00000030)
+    }
+    if burn > 0.0 {
+        p.turn(x, y, s, angle)
+        p.glow(0.0, 1.15, 0.9 * burn, 0xffb24ae0)
+        p.poly([-0.09, 0.86, 0.09, 0.86, 0.0, 0.95 + burn * 0.85], 0xffd98aff)
+        p.poly([-0.05, 0.86, 0.05, 0.86, 0.0, 0.95 + burn * 0.4], 0xffffffff)
+        p.pop()
+    }
+    jet_shape(mut p, x, y, s, angle, 0x7f8b95ff, 0x95a1aaff, 0x66727cff)
+    p.turn(x, y, s, angle)
+    match t.fit {
+        .Clean => {}
+        .Air => {
+            for side in 0..2u64 {
+                let k = if side == 0 { -1.0 } else { 1.0 }
+                p.line(k * 0.74, -0.06, k * 0.74, 0.50, 0.055, 0xf2f2ecff)
+                p.line(k * 0.50, 0.06, k * 0.50, 0.56, 0.05, 0xf2f2ecff)
+            }
+        }
+        .Ground => {
+            for side in 0..2u64 {
+                let k = if side == 0 { -1.0 } else { 1.0 }
+                p.line(k * 0.30, 0.02, k * 0.30, 0.48, 0.13, 0xa9b3baff)
+                if t.armed { p.line(k * 0.52, 0.16, k * 0.52, 0.46, 0.10, 0x3f6b3fff) }
+            }
+        }
+    }
+    p.pop()
+}
+
+priv fn jet_shape(mut p: Pen, x: f64, y: f64, s: f64, angle: f64, body: u32, light: u32, dark: u32) {
+    p.turn(x, y, s, angle)
+    p.both([0.0, -0.12, 0.13, -0.16, 0.70, 0.36, 0.70, 0.50, 0.13, 0.52, 0.0, 0.52], body)
+    p.both([0.08, 0.60, 0.40, 0.80, 0.40, 0.92, 0.10, 0.90], body)
+    p.both([0.0, -1.0, 0.05, -0.80, 0.09, -0.52, 0.17, -0.18, 0.15, 0.62, 0.09, 0.90, 0.0, 0.90], light)
+    if body != dark {
+        p.poly([-0.055, -0.70, 0.0, -0.80, 0.055, -0.70, 0.06, -0.46, 0.0, -0.36, -0.06, -0.46], 0x2b2f28ff)
+        p.poly([-0.03, -0.70, 0.0, -0.76, 0.0, -0.44, -0.035, -0.50], 0xb08a4cff)
+        p.poly([-0.022, 0.30, 0.0, 0.20, 0.022, 0.30, 0.022, 0.86, -0.022, 0.86], dark)
+        p.both([0.13, 0.42, 0.70, 0.40, 0.70, 0.50, 0.13, 0.52], dark)
+        p.rect(-0.08, 0.84, 0.16, 0.08, 0x3a3f43ff)
+    }
+    p.pop()
+}
+
+/// The runs people and vehicles take: out of the shop, along the road, up the lane, to the jet.
+priv fn Ramp.run(r: Ramp, from: f64, tail: u64, dx: f64, dy: f64, leg: f64) -> (f64, f64, f64) {
+    let (sx, sy) = r.spot(tail)
+    let lane = r.lane(tail)
+    let road = r.road()
+    along([(from, r.y + r.h * 0.925), (from, road), (lane, road), (lane, sy + dy), (sx + dx, sy + dy)], leg)
+}
+
+pub fn draw_people(mut p: Pen, r: Ramp, w: World, clock: f64) {
+    let s = r.size()
+    let k = std.f64.clamp(s / 28.0, 0.75, 1.7)
+    for u in w.units {
+        if u.leg <= 0.0 || u.kind == Gear.Kit { continue }
+        let side: f64 = if u.kind == Gear.Truck || u.kind == Gear.Lox { 1.0 } else { -1.0 }
+        let (x, y, a) = r.run(r.gear_x(u.kind), u.tail, side * s * 0.98, s * (if u.kind == Gear.Jammer { 0.05 } else { 0.5 }), u.leg)
+        draw_unit(mut p, u.kind, x, y, k, if u.leg >= 1.0 { 0.0 } else { a })
+        if u.leg >= 1.0 && u.kind == Gear.Truck {
+            let (sx, sy) = r.spot(u.tail)
+            p.line(x - 6.0 * k, y - 8.0 * k, sx + s * 0.12, sy + s * 0.2, 1.8 * k, 0x22282dff)
+        }
+    }
+    for q in w.people {
+        if q.leg <= 0.0 { continue }
+        let n = q.id
+        let dx = (grain(n, 21) * 1.7 - 0.85) * s
+        let dy = (grain(n, 22) * 1.5 - 0.55) * s
+        let (x, y, _) = r.run(r.shop_x(q.shop), q.tail, dx, dy, q.leg)
+        let moving = q.leg < 1.0
+        let bob = if moving { std.f64.sin(clock * 14.0 + n.to_f64()) * 1.1 * k } else { std.f64.sin(clock * 3.0 + n.to_f64()) * 0.5 * k }
+        p.circle(x + 1.0, y + 1.8, 3.6 * k, 0x00000038)
+        p.circle(x + bob, y, 3.7 * k, INK)
+        p.circle(x + bob, y, 3.0 * k, shop_hue(q.shop))
+        p.circle(x + bob, y - 0.4 * k, 1.5 * k, SKINS[q.look % 4])
+    }
+}
+
+/// Crash trucks wait by the runway for an emergency and follow the jet in.
+pub fn draw_crash(mut p: Pen, r: Ramp, w: World, clock: f64, calm: bool) {
+    for t in 0..FLEET {
+        let x = w.tails[t]
+        if !x.ife || (x.place != Place.Landing && x.place != Place.TaxiIn) { continue }
+        let .Some((jx, jy, _, s, _)) = r.jet_at(t, x) else { continue }
+        for i in 0..3u64 {
+            let tx = if x.place == Place.Landing { std.f64.max(r.x + r.w * (0.42 + 0.13 * i.to_f64()), jx - s * (1.5 + i.to_f64() * 0.8)) } else { jx + s * (1.6 + i.to_f64() * 0.9) }
+            let ty = if x.place == Place.Landing { r.runway() + r.h * 0.068 } else { jy + s * 0.2 }
+            let k = std.f64.clamp(s / 34.0, 0.7, 1.4)
+            p.turn(tx, ty, k, 1.5708)
+            p.round(-6.0, -13.0, 12.0, 26.0, 2.5, 0xd8321fff)
+            p.rect(-5.0, -11.0, 10.0, 4.0, 0x1b2b36ff)
+            p.rect(-1.5, -4.0, 3.0, 14.0, 0xf4f7f7ff)
+            p.pop()
+            let on = calm || std.f64.sin(clock * 12.0 + i.to_f64() * 2.0) > 0.0
+            if on { p.glow(tx, ty, 26.0 * k, 0xff5a3cc0) }
+        }
+    }
+}
+
+pub fn draw_unit(mut p: Pen, g: Gear, x: f64, y: f64, k: f64, a: f64) {
+    p.turn(x, y, k, a)
+    match g {
+        .Truck => {
+            p.round(-5.0, -14.0, 11.0, 30.0, 2.0, 0x00000030)
+            p.round(-5.5, -7.0, 11.0, 22.0, 3.0, 0xd9e3e6ff)
+            p.rect(-5.5, 2.0, 11.0, 3.0, 0x2f6f96ff)
+            p.round(-5.0, -15.0, 10.0, 8.0, 2.0, 0x2f6f96ff)
+            p.rect(-4.0, -14.0, 8.0, 2.5, 0x1b2b36ff)
+        }
+        .Jammer => {
+            p.round(-4.0, -4.0, 8.0, 12.0, 2.0, 0xe8c23aff)
+            p.rect(-1.2, -14.0, 2.4, 11.0, 0x9a7a12ff)
+            p.rect(-3.5, -14.0, 7.0, 2.5, 0x3f6b3fff)
+        }
+        .Power => {
+            p.round(-4.5, -6.0, 9.0, 12.0, 1.5, 0xe8a52aff)
+            p.rect(-3.0, -4.0, 6.0, 3.0, 0x3b2f12ff)
+        }
+        .Mule => {
+            p.round(-4.5, -6.0, 9.0, 12.0, 1.5, 0x45b8a5ff)
+            p.circle(0.0, 0.0, 2.6, 0x173f38ff)
+        }
+        .Lox => {
+            p.round(-3.5, -6.0, 7.0, 12.0, 3.5, 0xf4f7f7ff)
+            p.rect(-3.5, -1.0, 7.0, 2.5, 0x3f9a5aff)
+        }
+        .Jacks => {
+            p.tri(-5.0, 5.0, 5.0, 5.0, 0.0, -5.0, 0xc5281cff)
+            p.circle(0.0, 1.5, 1.8, CREAM)
+        }
+        _ => {
+            p.round(-5.0, -3.5, 10.0, 8.0, 1.5, 0xc5281cff)
+            p.rect(-2.0, -5.5, 4.0, 2.0, 0x5d1a14ff)
+        }
+    }
+    p.pop()
+}
+
+/// Every jet with its status: number, takeoff time, Red X, ER, working jobs and radio calls.
+pub fn draw_fleet(mut p: Pen, r: Ramp, w: World, chosen: Option<u64>, clock: f64) {
+    let s = r.size()
+    let (cw, ch) = r.cell()
+    let small = std.f64.clamp(s * 0.36, 13.0, 19.0)
+    for t in 0..FLEET {
+        let x = w.tails[t]
+        let (sx, sy) = r.spot(t)
+        if chosen == .Some(t) {
+            p.round(sx - cw * 0.44, sy - ch * 0.42, cw * 0.88, ch * 0.92, 8.0, 0xfbf5e630)
+            p.outline(sx - cw * 0.44, sy - ch * 0.42, cw * 0.88, ch * 0.92, 8.0, 2.5, BELT)
+        }
+        if x.dock {
+            p.round(sx - s * 1.0, sy - s * 1.05, s * 2.0, s * 2.05, 4.0, 0x2f3a42ff)
+            p.round(sx - s * 0.92, sy - s * 0.97, s * 1.84, s * 1.89, 3.0, 0x4a5862ff)
+        }
+        if r.jet_at(t, x) is .Some((jx, jy, a, js, high)) {
+            let burn = match x.place { .Roll => 0.8 + 0.2 * std.f64.sin(clock * 40.0), _ => 0.0 }
+            draw_jet(mut p, x, jx, jy, js, a, high, burn)
+            if x.place != Place.Spot { continue }
+        } else {
+            p.say("Airborne", sx, sy + 4.0, small * 0.9, .Bold, .Centre, cw * 0.8, 0x5d6568ff)
+        }
+        if x.dock { for i in 0..5u64 { p.rect(sx - s * 0.92, sy - s * 0.9 + i.to_f64() * s * 0.42, s * 1.84, s * 0.05, 0x2f3a4270) } }
+        let grounded = w.grounded(t)
+        if grounded && !x.dock && x.place == Place.Spot {
+            p.line(sx - s * 0.42, sy - s * 0.42, sx + s * 0.42, sy + s * 0.42, s * 0.15, 0xc5281cdd)
+            p.line(sx + s * 0.42, sy - s * 0.42, sx - s * 0.42, sy + s * 0.42, s * 0.15, 0xc5281cdd)
+        }
+        // Working jobs circle the jet in their colours.
+        let n: f64 = 0.0
+        let held = false
+        for j in w.jobs {
+            if j.tail != t || j.state == State.Open { continue }
+            let ring = s * 1.02 + n * std.f64.max(s * 0.11, 3.6)
+            let c = HUES[family(j.work)]
+            p.arc(sx, sy, ring, std.f64.max(s * 0.075, 2.6), 0.0, 1.0, fade(INK, 0.25))
+            p.arc(sx, sy, ring, std.f64.max(s * 0.075, 2.6), 0.0, std.f64.clamp(1.0 - j.left / j.total, 0.015, 1.0), c)
+            n += 1.0
+            if j.state == State.Held && !w.answered(j) && j.hold != Hold.Clear { held = true }
+        }
+        let ly = sy + ch * 0.47
+        let tag = if x.dock { "Dock" } else if w.line_of(t) is .Some(l) { hhmm(l.at) } else if x.spare { "Spare" } else { "" }
+        let tc = if x.released { BELT } else { CREAM }
+        let wide = if tag.is_empty() { small * 2.4 } else { small * 4.9 }
+        p.round(sx - wide * 0.5, ly - small * 0.98, wide, small * 1.32, small * 0.3, 0x18222be0)
+        if tag.is_empty() { p.say("${x.num}", sx, ly, small, .Bold, .Centre, wide - 4.0, CREAM) } else {
+            p.say("${x.num}", sx - wide * 0.5 + 5.0, ly, small, .Bold, .Left, wide * 0.42, CREAM)
+            p.say(tag, sx + wide * 0.5 - 5.0, ly, small * 0.92, .Body, .Right, wide * 0.5, tc)
+        }
+        if x.flow { p.circle(sx - cw * 0.36, sy - ch * 0.32, small * 0.42, BELT) }
+        if held {
+            let beat = 1.0 + 0.12 * std.f64.sin(clock * 9.0)
+            let bx = sx + cw * 0.30
+            let by = sy - ch * 0.28
+            p.circle(bx, by, small * 0.78 * beat, REDX)
+            p.say("!", bx, by + small * 0.36, small * 1.05, .Bold, .Centre, 20.0, 0xffffffff)
+        }
+    }
+}
+
+pub fn draw_storm(mut p: Pen, r: Ramp, w: World, clock: f64, calm: bool) {
+    if !w.storm { return }
+    p.rect(r.x, r.y, r.w, r.h, 0x1a263c78)
+    let n: u64 = if calm { 26 } else { 110 }
+    for i in 0..n {
+        let y = std.f64.rem_euclid(grain(i, 31) * 900.0 + clock * (560.0 + 300.0 * grain(i, 32)), r.h)
+        let x = std.f64.rem_euclid(grain(i, 33) * r.w * 1.3 - y * 0.2, r.w)
+        p.line(r.x + x, r.y + y, r.x + x - 3.0, r.y + std.f64.min(y + 15.0, r.h), 1.2, 0xd6e8f888)
+    }
+}
+
+pub fn sky_icon(mut p: Pen, k: Sky, x: f64, y: f64, s: f64) {
+    match k {
+        .Clear => {
+            p.circle(x, y, s * 0.5, AMBER)
+            for i in 0..8u64 {
+                let (a, b) = std.f64.sin_cos(i.to_f64() * 0.7854)
+                p.line(x + a * s * 0.68, y + b * s * 0.68, x + a * s * 0.92, y + b * s * 0.92, s * 0.13, AMBER)
+            }
+        }
+        _ => {
+            let c = if k == Sky.Storm { 0x6c7a88ff } else { 0x9fb0bcff }
+            p.circle(x - s * 0.35, y, s * 0.38, c)
+            p.circle(x + s * 0.1, y - s * 0.22, s * 0.5, c)
+            p.circle(x + s * 0.55, y + s * 0.05, s * 0.34, c)
+            p.rect(x - s * 0.35, y, s * 0.9, s * 0.38, c)
+            if k == Sky.Storm { p.poly([x + s * 0.15, y + s * 0.2, x - s * 0.2, y + s * 0.75, x + s * 0.05, y + s * 0.72, x - s * 0.08, y + s * 1.15, x + s * 0.42, y + s * 0.55, x + s * 0.16, y + s * 0.56], AMBER) }
+        }
+    }
+}

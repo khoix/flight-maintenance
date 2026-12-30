@@ -1,0 +1,553 @@
+/// The squadron: jets, people, equipment, jobs and the numbers that balance them.
+namespace prosuper
+
+pub const FLEET: u64 = 12
+/// Minutes after midnight. The shift is twelve hours.
+pub const SHIFT_START: f64 = 360.0
+pub const SHIFT_END: f64 = 1080.0
+/// Later than this many minutes after the schedule is a late takeoff.
+pub const LATE: f64 = 14.0
+/// A line that has not taxied this long after its takeoff time is lost.
+pub const GIVE_UP: f64 = 30.0
+/// Minutes an oil sample may take to reach the lab after shutdown.
+pub const OIL_WINDOW: f64 = 75.0
+/// Minutes from the end of the launch job to the end of the runway.
+pub const TAXI: f64 = 6.0
+pub const ROLL: f64 = 3.0
+
+/// How a jet is configured for its mission.
+@derive(Copy, Eq, std.Json)
+pub enum Fit { Clean, Air, Ground }
+
+@derive(Copy, Eq, std.Json)
+pub enum Shop { Crew, Weapons, Avionics, Engines, Electric, Hydro, Fuels, Egress, Skins, Lab, Pol, Nobody }
+
+@derive(Copy, Eq, std.Json)
+pub enum Gear { Truck, Power, Mule, Jammer, Jacks, Lox, Kit, Bare }
+
+@derive(Copy, Eq, std.Json)
+pub enum Work {
+    Preflight, Thruflight, Service, Refuel, Load, Config, Oil, Release, Launch, Recover,
+    Fix, Search, Wash, Seat, Tcto, Scope, Phase,
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum Sys { Engine, Radar, Controls, Hydraulic, Leak, Wheels, Power, Cooling, Seat, Panel, Stores }
+
+@derive(Copy, Eq, std.Json)
+pub enum State { Open, Rolling, Working, Held }
+
+/// What a crew has stopped to ask for.
+@derive(Copy, Eq, std.Json)
+pub enum Hold { Clear, Gear, Hand, Inspect, Run, Part, RedBall, Choice }
+
+@derive(Copy, Eq, std.Json)
+pub enum Place { Spot, TaxiOut, Ready, Roll, Air, Landing, TaxiIn }
+
+@derive(Copy, Eq, std.Json)
+pub enum Stage { Plan, Brief, Shift, Turnover, Report }
+
+@derive(Copy, Eq, std.Json)
+pub enum Fate { Set, Flying, Flown, Mnd, Weather, Ops }
+
+@derive(Copy, Eq, std.Json)
+pub enum Sky { Clear, Cloud, Storm }
+
+@derive(Copy, std.Json)
+pub struct Tail {
+    pub num: u64
+    pub hours: f64
+    pub fit: Fit
+    pub place: Place = .Spot
+    /// Minutes since `place` last changed.
+    pub t: f64 = 0.0
+    /// A spare to get ready today.
+    pub spare: bool = false
+    pub looked: bool = false
+    pub serviced: bool = false
+    pub fuelled: bool = true
+    pub armed: bool = false
+    pub oil: bool = true
+    pub released: bool = false
+    /// Flown since its last full preflight, so a thruflight is the right inspection.
+    pub warm: bool = false
+    /// The last day its preflight is good for if it does not fly.
+    pub good_to: i64 = 0
+    /// When the engine shut down, for the oil sample.
+    pub down_at: f64 = 0.0
+    pub code: i64 = 1
+    /// Total minutes since the start of the month when it broke, or -1.
+    pub broke_at: f64 = -1.0
+    /// An expediter is running its standard flow.
+    pub flow: bool = false
+    /// In scheduled maintenance today.
+    pub dock: bool = false
+    /// Night shift should fix this one first.
+    pub first: bool = false
+    /// Risk carried by skipped steps.
+    pub risk: f64 = 0.0
+    pub ife: bool = false
+    pub flew: bool = false
+    pub land_at: f64 = 0.0
+}
+
+@derive(Copy, std.Json)
+pub struct Person {
+    pub id: u64
+    pub name: u64
+    pub look: u64
+    pub shop: Shop
+    /// Skill level: 3, 5 or 7.
+    pub level: i64
+    pub years: f64
+    /// Special certifications.
+    pub redx: bool = false
+    pub run: bool = false
+    pub load: bool = false
+    pub job: u64 = 0
+    /// Sent to answer a call on a job already under way.
+    pub helper: bool = false
+    /// The jet they are at or coming back from, and how far out they are: 0 at the shop, 1 at the jet.
+    pub tail: u64 = 0
+    pub leg: f64 = 0.0
+    pub tired: f64 = 0.0
+    pub learnt: f64 = 0.0
+    /// At an appointment until then.
+    pub away: f64 = 0.0
+}
+
+/// A piece of equipment.
+@derive(Copy, std.Json)
+pub struct Unit {
+    pub id: u64
+    pub kind: Gear
+    pub job: u64 = 0
+    pub tail: u64 = 0
+    pub leg: f64 = 0.0
+    /// Broken until then.
+    pub away: f64 = 0.0
+}
+
+@derive(Copy, std.Json)
+pub struct Job {
+    pub id: u64
+    pub tail: u64
+    pub work: Work
+    pub sys: Sys = .Engine
+    pub state: State = .Open
+    pub hold: Hold = .Clear
+    pub left: f64
+    pub total: f64
+    /// A surprise part way through, and the share of the job done when it comes.
+    pub snag: Hold = .Clear
+    pub snag_at: f64 = 2.0
+    /// The sign-off the job needs near the end.
+    pub last: Hold = .Clear
+    pub want_shop: Shop = .Nobody
+    pub want_gear: Gear = .Bare
+    /// How many minutes supply says a part will take.
+    pub quote: f64 = 0.0
+    /// When the part arrives, or 0 if nobody has ordered it.
+    pub eta: f64 = 0.0
+    /// A Red X: the jet cannot fly until it is cleared.
+    pub redx: bool = false
+    pub redball: bool = false
+    pub due: u64 = 0
+    pub from: f64 = 0.0
+    pub held_at: f64 = 0.0
+}
+
+/// One sortie on today's schedule.
+@derive(Copy, std.Json)
+pub struct Line {
+    pub id: u64
+    pub go: i64
+    pub sign: u64
+    pub ship: i64
+    pub at: f64
+    pub mins: f64
+    pub fit: Fit
+    /// Index of the jet, or -1.
+    pub tail: i64 = -1
+    pub fate: Fate = .Set
+    /// A cancellation nobody knows about yet: weather at the range or an aircrew change.
+    pub doom: Fate = .Set
+    pub off_at: f64 = 0.0
+    pub spared: bool = false
+    pub balled: bool = false
+}
+
+@derive(Copy, std.Json)
+pub struct DayPlan {
+    pub a: i64 = 0
+    pub b: i64 = 0
+    pub c: i64 = 0
+    pub spares: i64 = 1
+    pub fit: Fit
+    /// The last two-ship of each go flies this instead.
+    pub other: Fit
+    pub sky: Sky = .Clear
+}
+
+/// Scheduled maintenance owed this month.
+@derive(Copy, std.Json)
+pub struct Due {
+    pub id: u64
+    pub tail: u64
+    pub work: Work
+    /// The last day it can be done.
+    pub by: i64
+    pub days: i64 = 1
+    /// The day it starts, or 0 if it is not planned.
+    pub start: i64 = 0
+    pub left: i64
+    /// The last day some of it was done.
+    pub worked: i64 = 0
+    pub slipped: bool = false
+    pub done: bool = false
+}
+
+/// A finished or running job on the day's score.
+@derive(Copy, std.Json)
+pub struct Bar { pub tail: u64, pub work: Work, pub job: u64, pub from: f64, pub to: f64 }
+
+@derive(Copy, std.Json)
+pub struct Tally {
+    pub lines: i64 = 0
+    pub flown: i64 = 0
+    pub late: i64 = 0
+    pub mnd: i64 = 0
+    pub weather: i64 = 0
+    pub ops: i64 = 0
+    pub breaks: i64 = 0
+    pub fixed: i64 = 0
+    pub quick: i64 = 0
+    pub canns: i64 = 0
+    pub aborts: i64 = 0
+    pub ifes: i64 = 0
+    pub due: i64 = 0
+    pub kept: i64 = 0
+    pub up: f64 = 0.0
+    pub seen: f64 = 0.0
+    pub miracles: i64 = 0
+    pub shortcuts: i64 = 0
+}
+
+@derive(std.Json)
+pub struct World {
+    pub version: u64 = 1
+    pub seed: u64
+    pub rolls: u64 = 0
+    pub days: i64
+    pub day: i64 = 1
+    pub stage: Stage = .Plan
+    pub clock: f64 = 360.0
+    pub next_id: u64 = 1
+    pub contract: i64
+    pub plan: Vec<DayPlan>
+    pub dues: Vec<Due>
+    pub tails: Vec<Tail>
+    pub people: Vec<Person>
+    pub units: Vec<Unit>
+    pub lines: Vec<Line>
+    pub jobs: Vec<Job>
+    pub bars: Vec<Bar>
+    pub storm_from: f64 = 0.0
+    pub storm_to: f64 = 0.0
+    pub storm: bool = false
+    /// Every line today is flown or lost, and every jet is back.
+    pub home: bool = false
+    /// When somebody is called away and a cart breaks today.
+    pub away_at: f64 = 0.0
+    pub cart_at: f64 = 0.0
+    pub month: Tally
+    pub today: Tally
+    pub night: Vec<str>
+}
+
+/// What the rules report to the interface, so it can animate, sound and announce it.
+@derive(Copy)
+pub enum Event {
+    Sent { job: u64 },
+    Began { job: u64 },
+    Done { work: Work, tail: u64, sys: Sys },
+    Radio { job: u64 },
+    Taxi { tail: u64 },
+    Off { line: u64, late: bool },
+    Landed { tail: u64, code: i64, ife: bool, sys: Sys },
+    Lost { line: u64 },
+    StormStarts,
+    StormEnds,
+    ToolLost { tail: u64 },
+    CalledAway { person: u64 },
+    CartBroke { unit: u64 },
+    Caught { tail: u64 },
+    Upgraded { person: u64 },
+    Miracle { line: u64 },
+    AllHome,
+}
+
+// ── Names ───────────────────────────────────────────────────────────────────────────────────────
+
+pub const NAMES: [str; 40] = [
+    "Alvarez", "Bishop", "Carter", "Dawson", "Ellis", "Flores", "Grant", "Huang", "Ibarra", "Jensen",
+    "Kim", "Lopez", "Morgan", "Nguyen", "Okafor", "Patel", "Quinn", "Reyes", "Santos", "Tran",
+    "Usman", "Vega", "Walker", "Xiong", "Young", "Zeller", "Brooks", "Cole", "Diaz", "Evans",
+    "Foster", "Gomez", "Hayes", "Irwin", "Jacobs", "Keller", "Lane", "Mendoza", "Novak", "Owens",
+]
+
+pub const SIGNS: [str; 10] = ["Viper", "Saber", "Hawk", "Cobra", "Lance", "Raven", "Bolt", "Dagger", "Wolf", "Talon"]
+
+pub fn Person.rank(p: Person) -> str {
+    if p.level == 3 { "A1C" } else if p.level == 5 { if p.years < 5.0 { "SrA" } else { "SSgt" } } else if p.years < 14.0 { "TSgt" } else { "MSgt" }
+}
+pub fn Person.called(p: Person) -> str { NAMES[p.name % 40] }
+
+pub fn Shop.label(s: Shop) -> str {
+    match s {
+        .Crew => "Crew chief",
+        .Weapons => "Weapons",
+        .Avionics => "Avionics",
+        .Engines => "Engines",
+        .Electric => "Electro-environmental",
+        .Hydro => "Hydraulics",
+        .Fuels => "Fuel systems",
+        .Egress => "Egress",
+        .Skins => "Structures",
+        .Lab => "NDI lab",
+        .Pol => "Fuels (POL)",
+        .Nobody => "",
+    }
+}
+/// A shorter name for tight spaces.
+pub fn Shop.brief(s: Shop) -> str {
+    match s { .Electric => "E&E", .Fuels => "Fuel sys", .Pol => "POL", .Lab => "NDI", .Skins => "Structures", _ => s.label() }
+}
+/// The same name inside a sentence.
+pub fn Shop.word(s: Shop) -> str { match s { .Electric | .Pol | .Lab => s.brief(), _ => s.brief().lower() } }
+pub fn Shop.code(s: Shop) -> str {
+    match s {
+        .Crew => "2A3X3",
+        .Weapons => "2W1X1",
+        .Avionics => "2A3X4",
+        .Engines => "2A6X1",
+        .Electric => "2A6X6",
+        .Hydro => "2A6X5",
+        .Fuels => "2A6X4",
+        .Egress => "2A6X3",
+        .Skins => "2A7X3",
+        .Lab => "2A7X2",
+        .Pol => "2F0X1",
+        .Nobody => "",
+    }
+}
+pub const SHOPS: [Shop; 11] = [.Crew, .Weapons, .Avionics, .Engines, .Electric, .Hydro, .Fuels, .Egress, .Skins, .Lab, .Pol]
+
+pub fn Gear.label(g: Gear) -> str {
+    match g {
+        .Truck => "Fuel truck",
+        .Power => "Ground power cart",
+        .Mule => "Hydraulic mule",
+        .Jammer => "Bomb loader",
+        .Jacks => "Jack set",
+        .Lox => "LOX cart",
+        .Kit => "Tool kit (CTK)",
+        .Bare => "",
+    }
+}
+pub const GEARS: [Gear; 7] = [.Truck, .Power, .Mule, .Jammer, .Jacks, .Lox, .Kit]
+
+pub fn Fit.label(f: Fit) -> str { match f { .Clean => "Clean", .Air => "Air-to-air", .Ground => "Air-to-ground" } }
+
+pub fn Work.label(k: Work) -> str {
+    match k {
+        .Preflight => "Preflight",
+        .Thruflight => "Thruflight",
+        .Service => "LOX and fluids",
+        .Refuel => "Refuel",
+        .Load => "Load munitions",
+        .Config => "Reconfigure",
+        .Oil => "Oil sample (JOAP)",
+        .Release => "Sign the ER",
+        .Launch => "Launch",
+        .Recover => "Recover",
+        .Fix => "Fix",
+        .Search => "Lost tool search",
+        .Wash => "Wash",
+        .Seat => "Seat time change",
+        .Tcto => "TCTO",
+        .Scope => "Borescope",
+        .Phase => "Phase inspection",
+    }
+}
+
+pub fn Sys.label(s: Sys) -> str {
+    match s {
+        .Engine => "Engine",
+        .Radar => "Radar",
+        .Controls => "Flight controls",
+        .Hydraulic => "Hydraulics",
+        .Leak => "Fuel leak",
+        .Wheels => "Brakes and gear",
+        .Power => "Electrical",
+        .Cooling => "Cooling (ECS)",
+        .Seat => "Ejection seat",
+        .Panel => "Panel damage",
+        .Stores => "Stores station",
+    }
+}
+pub const SYSTEMS: [Sys; 11] = [.Engine, .Radar, .Controls, .Hydraulic, .Leak, .Wheels, .Power, .Cooling, .Seat, .Panel, .Stores]
+
+pub fn Job.label(j: Job) -> str {
+    if j.work == Work.Fix { if j.redball { "Red Ball: ${j.sys.label()}" } else { "Fix: ${j.sys.label()}" } } else { j.work.label() }
+}
+
+/// 510 as "0830".
+pub fn hhmm(t: f64) -> str {
+    let all = std.f64.max(t, 0.0).to_u64()
+    let h = all / 60 % 24
+    let m = all % 60
+    let a = if h < 10 { "0" } else { "" }
+    let b = if m < 10 { "0" } else { "" }
+    "$a$h$b$m"
+}
+
+// ── What each job takes ─────────────────────────────────────────────────────────────────────────
+
+@derive(Copy)
+pub struct Spec { pub mins: f64, pub a: Shop, pub na: i64, pub b: Shop = .Nobody, pub nb: i64 = 0, pub gear: Gear = .Bare, pub kit: bool = false }
+
+pub fn Job.spec(j: Job) -> Spec {
+    if j.redball { return Spec { mins: 20.0, a: j.sys.spec().a, na: 1, kit: true } }
+    match j.work {
+        .Preflight => Spec { mins: 40.0, a: .Crew, na: 1, kit: true },
+        .Thruflight => Spec { mins: 26.0, a: .Crew, na: 1, kit: true },
+        .Service => Spec { mins: 16.0, a: .Crew, na: 1, gear: .Lox },
+        .Refuel => Spec { mins: 18.0, a: .Pol, na: 1, b: .Crew, nb: 1, gear: .Truck },
+        .Load => Spec { mins: 32.0, a: .Weapons, na: 3, gear: .Jammer },
+        .Config => Spec { mins: 50.0, a: .Weapons, na: 2, b: .Crew, nb: 1, gear: .Jammer },
+        .Oil => Spec { mins: 15.0, a: .Lab, na: 1 },
+        .Release => Spec { mins: 3.0, a: .Nobody, na: 0 },
+        .Launch => Spec { mins: 30.0, a: .Crew, na: 2 },
+        .Recover => Spec { mins: 9.0, a: .Crew, na: 1 },
+        .Search => Spec { mins: 25.0, a: .Crew, na: 2 },
+        .Wash => Spec { mins: 130.0, a: .Crew, na: 2 },
+        .Seat => Spec { mins: 170.0, a: .Egress, na: 2, kit: true },
+        .Tcto => Spec { mins: 150.0, a: .Avionics, na: 2, gear: .Power, kit: true },
+        .Scope => Spec { mins: 110.0, a: .Engines, na: 2, kit: true },
+        .Phase => Spec { mins: 260.0, a: .Crew, na: 2, b: .Hydro, nb: 1, kit: true },
+        .Fix => j.sys.spec(),
+    }
+}
+
+pub fn Sys.spec(s: Sys) -> Spec {
+    match s {
+        .Engine => Spec { mins: 130.0, a: .Engines, na: 2, kit: true },
+        .Radar => Spec { mins: 75.0, a: .Avionics, na: 1, gear: .Power, kit: true },
+        .Controls => Spec { mins: 105.0, a: .Avionics, na: 2, gear: .Mule, kit: true },
+        .Hydraulic => Spec { mins: 90.0, a: .Hydro, na: 1, b: .Crew, nb: 1, gear: .Mule, kit: true },
+        .Leak => Spec { mins: 135.0, a: .Fuels, na: 1, b: .Crew, nb: 1, kit: true },
+        .Wheels => Spec { mins: 75.0, a: .Crew, na: 2, gear: .Jacks, kit: true },
+        .Power => Spec { mins: 70.0, a: .Electric, na: 1, gear: .Power, kit: true },
+        .Cooling => Spec { mins: 85.0, a: .Electric, na: 1, b: .Crew, nb: 1, gear: .Power, kit: true },
+        .Seat => Spec { mins: 115.0, a: .Egress, na: 2, kit: true },
+        .Panel => Spec { mins: 60.0, a: .Skins, na: 1, kit: true },
+        .Stores => Spec { mins: 60.0, a: .Weapons, na: 2, gear: .Power, kit: true },
+    }
+}
+
+/// Does this job need electrical power on the jet?
+priv fn Job.powered(j: Job) -> bool {
+    match j.work {
+        .Fix => j.sys != Sys.Panel && j.sys != Sys.Wheels && j.sys != Sys.Seat,
+        .Tcto => true,
+        _ => false,
+    }
+}
+
+pub fn Work.planned(k: Work) -> bool { match k { .Wash | .Seat | .Tcto | .Scope | .Phase => true, _ => false } }
+
+/// Why two jobs cannot share a jet, or nothing if they can.
+/// Oxygen and fuel servicing never mix, loading during fuelling is a combat turn this unit does not
+/// fly in training, and power-on work waits for both. See docs/REFERENCES.md.
+pub fn clash(a: Job, b: Job) -> Option<str> {
+    if a.redball && b.work == Work.Launch || b.redball && a.work == Work.Launch { return .None }
+    let first = clash_one(a, b)
+    if first is .Some(_) { return first }
+    clash_one(b, a)
+}
+
+priv fn clash_one(a: Job, b: Job) -> Option<str> {
+    let arms = b.work == Work.Load || b.work == Work.Config
+    match a.work {
+        .Recover => .Some("The jet is still being recovered"),
+        .Search => .Some("A tool is missing. Search first"),
+        .Launch => if b.redball { .None } else { .Some("The engine is running") },
+        .Release => .Some("You are signing the forms"),
+        .Refuel => if b.work == Work.Service { .Some("No oxygen servicing while fuelling") }
+            else if arms { .Some("No loading while fuelling") }
+            else if b.powered() { .Some("No power-on work while fuelling") }
+            else if b.work.planned() { .Some("Not during scheduled maintenance") } else { .None },
+        .Load | .Config => if arms { .Some("One load crew at a time") }
+            else if b.powered() { .Some("No power-on work while loading") }
+            else if b.work == Work.Service { .Some("No oxygen servicing while loading") }
+            else if b.work.planned() { .Some("Not during scheduled maintenance") } else { .None },
+        .Service => if b.powered() { .Some("No power-on work with oxygen flowing") }
+            else if b.work.planned() { .Some("Not during scheduled maintenance") } else { .None },
+        .Fix => if a.sys == Sys.Wheels && b.work != Work.Oil { .Some("The jet is on jacks") } else { .None },
+        _ => .None,
+    }
+}
+
+// ── Small helpers ───────────────────────────────────────────────────────────────────────────────
+
+pub fn World.roll(mut w: World, n: u64) -> u64 {
+    w.rolls += 1
+    std.rand.splitmix_word(w.seed, w.rolls) % n
+}
+pub fn World.chance(mut w: World, p: f64) -> bool { w.roll(10000).to_f64() < p * 10000.0 }
+pub fn World.between(mut w: World, a: f64, b: f64) -> f64 { a + (b - a) * w.roll(1001).to_f64() / 1000.0 }
+pub fn World.take_id(mut w: World) -> u64 {
+    let id = w.next_id
+    w.next_id += 1
+    id
+}
+/// Minutes since the month began, for the fix clock.
+pub fn World.now(w: World) -> f64 { (w.day - 1).to_f64() * 1440.0 + w.clock }
+
+pub fn World.job_index(w: World, id: u64) -> Option<u64> {
+    for i in 0..w.jobs.len() { if w.jobs[i].id == id { return .Some(i) } }
+    .None
+}
+pub fn World.line_index(w: World, id: u64) -> Option<u64> {
+    if id == 0 { return .None }
+    for i in 0..w.lines.len() { if w.lines[i].id == id { return .Some(i) } }
+    .None
+}
+pub fn World.person_index(w: World, id: u64) -> Option<u64> {
+    for i in 0..w.people.len() { if w.people[i].id == id { return .Some(i) } }
+    .None
+}
+pub fn Line.called(l: Line) -> str { "${SIGNS[l.sign % 10]} ${l.ship}" }
+
+/// Grounded: a Red X is open, or it is in scheduled maintenance.
+pub fn World.grounded(w: World, tail: u64) -> bool {
+    if w.tails[tail].dock { return true }
+    for j in w.jobs { if j.tail == tail && j.redx && !j.redball { return true } }
+    for d in w.dues { if d.tail == tail && !d.done && d.by < w.day { return true } }
+    false
+}
+
+/// Free to be sent somewhere now.
+pub fn World.free(w: World, p: Person) -> bool { p.job == 0 && p.away <= w.clock }
+
+pub fn World.gear_free(w: World, g: Gear) -> i64 {
+    let n: i64 = 0
+    for u in w.units { if u.kind == g && u.job == 0 && u.away <= w.clock { n += 1 } }
+    n
+}
+pub fn World.gear_all(w: World, g: Gear) -> i64 {
+    let n: i64 = 0
+    for u in w.units { if u.kind == g { n += 1 } }
+    n
+}

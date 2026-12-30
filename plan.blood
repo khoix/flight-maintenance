@@ -1,0 +1,209 @@
+/// The month: the contract, the flying schedule and scheduled maintenance.
+namespace prosuper
+
+/// Share of scheduled sorties a squadron like this expects to lose.
+pub const LOST_WEATHER: f64 = 0.05
+pub const LOST_MX: f64 = 0.04
+pub const LOST_OPS: f64 = 0.02
+pub fn attrition() -> f64 { LOST_WEATHER + LOST_MX + LOST_OPS }
+/// Jets out of twelve that are usually down for unscheduled breaks.
+pub const USUALLY_BROKEN: i64 = 2
+pub const PER_DAY: f64 = 8.4
+
+pub fn World.fresh(seed: u64, days: i64) -> World {
+    let w = World {
+        seed, days, contract: std.f64.round(days.to_f64() * PER_DAY).to_i64(),
+        plan: [], dues: [], tails: [], people: [], units: [], lines: [], jobs: [], bars: [],
+        month: Tally {}, today: Tally {}, night: [],
+    }
+    for i in 0..FLEET {
+        let fit = if i % 4 == 3 { Fit.Ground } else if i % 4 == 2 { Fit.Air } else { Fit.Clean }
+        let hours = 4200.0 + w.roll(2600).to_f64()
+        w.tails.push(Tail { num: 301 + i * 7 + w.roll(5), hours, fit })
+    }
+    w.hire()
+    for (g, n) in [(Gear.Truck, 3u64), (Gear.Power, 4u64), (Gear.Mule, 2u64), (Gear.Jammer, 2u64), (Gear.Jacks, 1u64), (Gear.Lox, 2u64), (Gear.Kit, 11u64)] {
+        for _ in 0..n {
+            let id = w.take_id()
+            w.units.push(Unit { id, kind: g })
+        }
+    }
+    w.set_missions()
+    w.set_dues()
+    // Nobody inherits a clean fleet: two jets start the month down.
+    let at = w.roll(FLEET)
+    for k in 0..2u64 {
+        let sys = w.pick_sys()
+        w.break_jet((at + k * 5) % FLEET, sys, true)
+    }
+    w.today = Tally {}
+    w
+}
+
+priv fn World.hire(mut w: World) {
+    let turn = w.roll(40)
+    let shops: [(Shop, i64, i64, i64); 11] = [
+        (.Crew, 4, 5, 3), (.Weapons, 2, 2, 2), (.Avionics, 1, 2, 1), (.Engines, 1, 1, 1), (.Electric, 1, 1, 0), (.Hydro, 1, 1, 0),
+        (.Fuels, 1, 1, 0), (.Egress, 1, 1, 0), (.Skins, 0, 1, 0), (.Lab, 1, 1, 0), (.Pol, 1, 2, 0),
+    ]
+    for (shop, sevens, fives, threes) in shops {
+        for k in 0..sevens + fives + threes {
+            let level: i64 = if k < sevens { 7 } else if k < sevens + fives { 5 } else { 3 }
+            let years = if level == 7 { w.between(8.0, 19.0) } else if level == 5 { w.between(2.5, 8.0) } else { w.between(0.5, 1.8) }
+            let id = w.take_id()
+            let look = w.roll(1000)
+            let redx = level == 7 && (shop == Shop.Crew && k < 2 || shop == Shop.Avionics || shop == Shop.Engines || shop == Shop.Weapons && k < 1)
+            let run = shop == Shop.Engines && level == 7 || shop == Shop.Crew && k == 2
+            let load = shop == Shop.Weapons && level == 7
+            w.people.push(Person { id, name: turn + w.people.len(), look, shop, level, years, redx, run, load })
+        }
+    }
+}
+
+/// Operations picks the missions. The schedule has to fit around them.
+priv fn World.set_missions(mut w: World) {
+    let turn = w.roll(3)
+    for d in 0..w.days.to_u64() {
+        let block = (d / 3 + turn) % 3
+        let fit = if block == 0 { Fit.Clean } else if block == 1 { Fit.Ground } else { Fit.Air }
+        let next = if block == 0 { Fit.Air } else if block == 1 { Fit.Clean } else { Fit.Ground }
+        let other = if d % 3 == 1 { next } else { fit }
+        let r = w.roll(100)
+        let sky = if d == 0 { Sky.Clear } else if r < 16 { Sky.Storm } else if r < 40 { Sky.Cloud } else { Sky.Clear }
+        w.plan.push(DayPlan { fit, other, sky })
+    }
+}
+
+priv fn World.set_dues(mut w: World) {
+    let kinds: [Work; 4] = [.Wash, .Seat, .Tcto, .Scope]
+    let n = std.num.max(w.days.to_u64() / 2, 3)
+    let at = w.roll(FLEET)
+    if w.days >= 10 {
+        for k in 0..w.days.to_u64() / 10 {
+            let by = 6 + k.to_i64() * 9 + w.roll(4).to_i64()
+            w.add_due((at + k * 5) % FLEET, .Phase, std.num.min(by, w.days), 3)
+        }
+    }
+    for i in 0..n {
+        let by = 2 + (i.to_i64() * (w.days - 2)) / n.to_i64() + w.roll(3).to_i64()
+        w.add_due((at + 1 + i * 3 + i / 4) % FLEET, kinds[(i + at) % 4], std.num.min(by, w.days), 1)
+    }
+}
+
+priv fn World.add_due(mut w: World, tail: u64, work: Work, by: i64, days: i64) {
+    let id = w.take_id()
+    w.dues.push(Due { id, tail, work, by, days, left: days })
+}
+
+pub fn DayPlan.total(p: DayPlan) -> i64 { p.a + p.b + p.c }
+pub fn DayPlan.most(p: DayPlan) -> i64 { std.num.max(p.a, std.num.max(p.b, p.c)) }
+/// "6x4", the way a turn pattern is said.
+pub fn DayPlan.pattern(p: DayPlan) -> str {
+    if p.total() == 0 { "Off" } else if p.c > 0 { "${p.a}x${p.b}x${p.c}" } else if p.b > 0 { "${p.a}x${p.b}" } else { "${p.a}" }
+}
+
+/// Is this jet in scheduled maintenance that day, as planned?
+pub fn World.docked(w: World, tail: u64, day: i64) -> bool {
+    for d in w.dues { if d.tail == tail && !d.done && d.start > 0 && day >= d.start && day < d.start + d.left { return true } }
+    false
+}
+pub fn World.dock_count(w: World, day: i64) -> i64 {
+    let n: i64 = 0
+    for t in 0..FLEET { if w.docked(t, day) { n += 1 } }
+    n
+}
+/// Jets a day can count on once maintenance and the usual breaks are taken out.
+pub fn World.can_field(w: World, day: i64) -> i64 { FLEET.to_i64() - w.dock_count(day) - USUALLY_BROKEN }
+
+/// Sorties still owed, and how many lines to schedule to end up with them.
+pub fn World.owed(w: World) -> i64 { std.num.max(w.contract - w.month.flown, 0) }
+pub fn World.to_schedule(w: World) -> i64 { std.f64.ceil(w.owed().to_f64() / (1.0 - attrition())).to_i64() }
+/// Lines on the schedule from the next day that has not been flown.
+pub fn World.scheduled(w: World) -> i64 {
+    let n: i64 = 0
+    for d in w.next_day()..w.days + 1 { n += w.plan[(d - 1).to_u64()].total() }
+    n
+}
+/// The first day that can still be changed.
+pub fn World.next_day(w: World) -> i64 { if w.stage == Stage.Plan || w.stage == Stage.Brief { w.day } else { w.day + 1 } }
+
+/// Changes one number of a day's plan: 0 to 2 are the gos, 3 is spares.
+pub fn World.adjust(mut w: World, day: i64, what: u64, by: i64) {
+    if day < w.next_day() || day > w.days { return }
+    let i = (day - 1).to_u64()
+    let p = w.plan[i]
+    match what {
+        0 => { p.a = std.num.clamp(p.a + by, 0, 10) }
+        1 => { p.b = std.num.clamp(p.b + by, 0, 10) }
+        2 => { p.c = std.num.clamp(p.c + by, 0, 10) }
+        _ => { p.spares = std.num.clamp(p.spares + by, 0, 3) }
+    }
+    w.plan[i] = p
+}
+
+/// Moves a scheduled job a day. Before the first day it becomes unplanned.
+pub fn World.slide(mut w: World, id: u64, by: i64) {
+    for i in 0..w.dues.len() {
+        let d = w.dues[i]
+        if d.id != id || d.done || (d.start > 0 && d.left < d.days) { continue }
+        let first = w.next_day()
+        let to = if d.start == 0 { if by > 0 { first } else { 0 } } else { d.start + by }
+        if to < first && by < 0 { w.dues[i].start = 0 } else { w.dues[i].start = std.num.clamp(to, 0, w.days - d.left + 1) }
+    }
+}
+
+/// Fills in a workable schedule from the next open day.
+pub fn World.draft(mut w: World) {
+    let first = w.next_day()
+    if first > w.days { return }
+    for i in 0..w.dues.len() {
+        let d = w.dues[i]
+        if d.done || d.left < d.days { continue }
+        w.dues[i].start = 0
+        let last = std.num.max(std.num.min(d.by, w.days) - d.left + 1, first)
+        let best = last
+        let least: i64 = 99
+        for day in first..last + 1 {
+            let busy: i64 = 0
+            for k in 0..d.left { busy += w.dock_count(std.num.min(day + k, w.days)) }
+            if busy < least {
+                least = busy
+                best = day
+            }
+        }
+        w.dues[i].start = best
+    }
+    let left = w.to_schedule()
+    for day in first..w.days + 1 {
+        let i = (day - 1).to_u64()
+        let days_left = w.days - day + 1
+        let want = std.f64.ceil(left.to_f64() / days_left.to_f64()).to_i64()
+        let field = w.can_field(day)
+        let spares: i64 = if field >= 7 { 1 } else { 0 }
+        let cap = std.num.clamp(field - spares, 1, 8)
+        let a = std.num.min((want + 1) / 2, cap)
+        let b = std.num.clamp(want - a, 0, std.num.max(cap - 1, 1))
+        let p = w.plan[i]
+        p.a = a
+        p.b = b
+        p.c = std.num.clamp(want - a - b, 0, 4)
+        p.spares = spares
+        w.plan[i] = p
+        left = std.num.max(left - p.total(), 0)
+    }
+}
+
+/// What is wrong with the plan, worst first, or nothing.
+pub fn World.plan_worry(w: World) -> Option<str> {
+    for d in w.dues {
+        if !d.done && d.start == 0 { return .Some("${w.tails[d.tail].num} needs ${d.work.label()} by day ${d.by}") }
+        if !d.done && d.start + d.left - 1 > d.by { return .Some("${w.tails[d.tail].num} goes overdue on day ${d.by + 1}") }
+    }
+    for day in w.next_day()..w.days + 1 {
+        let p = w.plan[(day - 1).to_u64()]
+        if p.most() + p.spares > w.can_field(day) { return .Some("Day $day needs ${p.most() + p.spares} jets. Expect ${w.can_field(day)}") }
+    }
+    let short = w.to_schedule() - w.scheduled()
+    if short > 0 { return .Some("$short lines short of the contract") }
+    .None
+}

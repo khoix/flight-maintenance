@@ -1,0 +1,236 @@
+/// The maintenance rules, checked one at a time.
+namespace prosuper
+
+priv fn ready(seed: u64) -> World {
+    let w = World.fresh(seed, 10)
+    w.draft()
+    w.open_day()
+    w.start_shift()
+    w
+}
+priv fn job(id: u64, work: Work, sys: Sys) -> Job { Job { id, tail: 0, work, sys, left: 10.0, total: 10.0 } }
+priv fn find(w: World, tail: u64, work: Work) -> Option<Job> {
+    for j in w.jobs { if j.tail == tail && j.work == work { return .Some(j) } }
+    .None
+}
+priv fn first_tail(w: World) -> u64 { w.lines[0].tail.to_u64() }
+/// Marks everything before the ER as done.
+priv fn prepare(mut w: World, t: u64) {
+    w.tails[t].looked = true
+    w.tails[t].serviced = true
+    w.tails[t].fuelled = true
+    w.tails[t].armed = true
+    w.tails[t].oil = true
+    w.tails[t].fit = w.wanted_fit(t) ?? w.tails[t].fit
+    w.refresh(t)
+}
+priv fn run(mut w: World, mins: u64) -> Vec<Event> {
+    let all: Vec<Event> = []
+    for _ in 0..mins {
+        let ev: Vec<Event> = []
+        w.step(1.0, mut ev)
+        for e in ev { all.push(e) }
+    }
+    all
+}
+
+test "fuel never overlaps oxygen, munitions or powered work, whichever starts first" {
+    let fuel = job(1, .Refuel, .Engine)
+    for other in [job(2, .Service, .Engine), job(3, .Load, .Engine), job(4, .Config, .Engine), job(5, .Fix, .Radar)] {
+        assert clash(fuel, other) is .Some(_)
+        assert clash(other, fuel) is .Some(_)
+    }
+}
+
+test "inspecting while fuelling is allowed" {
+    assert clash(job(1, .Refuel, .Engine), job(2, .Preflight, .Engine)) is .None
+    assert clash(job(1, .Service, .Engine), job(2, .Thruflight, .Engine)) is .None
+}
+
+test "nothing starts on a jet with a missing tool or a running engine, except Red Ball" {
+    let ball = job(4, .Fix, .Radar)
+    ball.redball = true
+    assert clash(job(1, .Search, .Engine), job(2, .Refuel, .Engine)) is .Some(_)
+    assert clash(job(1, .Launch, .Engine), job(2, .Refuel, .Engine)) is .Some(_)
+    assert clash(job(1, .Launch, .Engine), ball) is .None
+}
+
+test "lightning stops outdoor work and the crews wait" {
+    let w = ready(3)
+    let t = first_tail(w)
+    let ev: Vec<Event> = []
+    let .Some(j) = find(w, t, .Preflight) else { assert false
+        return }
+    assert w.send_best(j.id, mut ev)
+    let _ = run(mut w, 12)
+    w.storm_from = w.clock
+    w.storm_to = w.clock + 30.0
+    let _ = run(mut w, 1)
+    assert w.storm
+    let .Some(i) = w.job_index(j.id) else { assert false
+        return }
+    let left = w.jobs[i].left
+    let _ = run(mut w, 10)
+    let .Some(k) = w.job_index(j.id) else { assert false
+        return }
+    assert w.jobs[k].left == left
+    let .Some(s) = find(w, t, .Service) else { return }
+    assert !w.send_best(s.id, mut ev)
+}
+
+test "a 3-level cannot work alone and a load crew needs its chief" {
+    let w = ready(4)
+    let t = first_tail(w)
+    let .Some(j) = find(w, t, .Preflight) else { assert false
+        return }
+    let new = [p.id for p in w.people if p.shop == Shop.Crew && p.level == 3]
+    assert w.crew_ok(j, [new[0]]) is .Some(_)
+    let old = [p.id for p in w.people if p.shop == Shop.Crew && p.level == 5]
+    assert w.crew_ok(j, [old[0]]) is .None
+    assert w.crew_ok(j, []) is .Some(_)
+    let load = job(900, .Load, .Engine)
+    let crew: Vec<u64> = []
+    for p in w.people { if p.shop == Shop.Weapons && !p.load && crew.len() < load.spec().na.to_u64() { crew.push(p.id) } }
+    assert w.crew_ok(load, crew) is .Some(_)
+    let best = w.best_crew(load)
+    assert w.crew_ok(load, best) is .None
+}
+
+test "the ER needs every job done and no Red X" {
+    let w = ready(5)
+    let t = first_tail(w)
+    let .Some(er) = find(w, t, .Release) else { assert false
+        return }
+    assert w.blocked(er) is .Some(_)
+    prepare(mut w, t)
+    assert w.blocked(er) is .None
+    let _ = w.break_jet(t, .Radar, true)
+    assert w.blocked(er) is .Some(_)
+}
+
+test "a signed jet starts when the aircrew shows, taxis and takes off" {
+    let w = ready(6)
+    let t = first_tail(w)
+    prepare(mut w, t)
+    w.jobs.retain { j => j.tail != t || j.work != Work.Release }
+    w.tails[t].released = true
+    let l = w.lines[0]
+    w.lines[0].doom = .Set
+    let .Some(j) = find(w, t, .Launch) else { assert false
+        return }
+    assert w.blocked(j) is .Some(_)
+    let ev: Vec<Event> = []
+    w.clock = l.at - 49.0
+    w.storm_from = 0.0
+    w.storm_to = 0.0
+    let .Some(i) = w.job_index(j.id) else { assert false
+        return }
+    w.jobs[i].snag = .Clear
+    assert w.send_best(j.id, mut ev)
+    let seen = run(mut w, 70)
+    let off = false
+    for e in seen { if e is .Off { line, late } { if line == l.id && !late { off = true } } }
+    assert off
+    assert w.today.flown == 1
+}
+
+test "a jet that never gets ready is a maintenance non-delivery" {
+    let w = ready(7)
+    w.lines[0].doom = .Set
+    let at = w.lines[0].at
+    let _ = run(mut w, (at - w.clock).to_u64() + 40)
+    assert w.lines[0].fate == Fate.Mnd
+    assert w.today.mnd >= 1
+}
+
+test "an oil sample taken after 75 minutes takes longer" {
+    let w = ready(8)
+    let t = first_tail(w)
+    w.tails[t].oil = false
+    w.clock = 700.0
+    w.tails[t].down_at = 690.0
+    w.refresh(t)
+    let .Some(quick) = find(w, t, .Oil) else { assert false
+        return }
+    w.jobs.retain { j => j.id != quick.id }
+    w.tails[t].down_at = 600.0
+    w.refresh(t)
+    let .Some(late) = find(w, t, .Oil) else { assert false
+        return }
+    assert quick.last == Hold.Clear
+    assert late.last == Hold.Run
+}
+
+test "taking a part from another jet frees this one and grounds the donor" {
+    let w = ready(9)
+    let t = first_tail(w)
+    let id = w.break_jet(t, .Radar, true)
+    let .Some(i) = w.job_index(id) else { assert false
+        return }
+    w.jobs[i].snag = .Part
+    w.jobs[i].snag_at = 0.1
+    w.jobs[i].quote = 1200.0
+    let ev: Vec<Event> = []
+    w.storm_from = 0.0
+    w.storm_to = 0.0
+    assert w.send_best(id, mut ev)
+    let _ = run(mut w, 40)
+    let .Some(k) = w.job_index(id) else { assert false
+        return }
+    assert w.jobs[k].hold == Hold.Part
+    let .Some(d) = w.donor(w.jobs[k]) else { return }
+    assert w.cann(id)
+    assert w.grounded(d)
+    assert w.today.canns == 1
+    assert w.sound()
+}
+
+test "published lines all have a jet once the plan is drafted" (seed: u64) {
+    let w = World.fresh(seed, 20)
+    w.draft()
+    assert w.scheduled() >= w.to_schedule()
+    w.open_day()
+    let empty: i64 = 0
+    for l in w.lines { if l.tail < 0 { empty += 1 } }
+    assert empty <= 1
+}
+
+test "a saved shift comes back exactly, and a damaged one is refused" (seed: u64) {
+    let w = ready(seed)
+    let ev: Vec<Event> = []
+    for id in [j.id for j in w.jobs] { let _ = w.send_best(id, mut ev) }
+    let _ = run(mut w, 200)
+    let text = w.save()
+    let .Some(back) = World.load(text) else { assert false
+        return }
+    assert back.save() == text
+    assert World.load("") is .None
+    assert World.load("{\"version\":1}") is .None
+    let half = std.bytes.to_str(std.bytes.of_str(text)[0..std.bytes.of_str(text).len() / 2]) ?? ""
+    assert World.load(half) is .None
+}
+
+test "random orders never break the rules" (seed: u64) {
+    let w = ready(seed + 50)
+    let ev: Vec<Event> = []
+    for n in 0..700u64 {
+        let pick = grain(seed * 31 + n, 1)
+        if w.jobs.len() > 0 {
+            let j = w.jobs[(pick * w.jobs.len().to_f64()).to_u64() % w.jobs.len()]
+            match n % 7 {
+                0 => { let _ = w.answer(j.id) }
+                1 => { let _ = w.cann(j.id) }
+                2 => { let _ = w.choose(j.id, n % 2 == 0, mut ev) }
+                3 => { let _ = w.set_flow(j.tail) }
+                4 => {
+                    let l = w.lines[n % w.lines.len()]
+                    let _ = w.swap(l.id, (pick * 97.0).to_u64() % FLEET)
+                }
+                _ => { let _ = w.send_best(j.id, mut ev) }
+            }
+        }
+        w.step(1.0, mut ev)
+        if n % 10 == 0 { assert w.sound() }
+    }
+    assert w.sound()
+}

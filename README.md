@@ -1,1 +1,73 @@
-# flight-maintenance
+# Pro Super
+
+**A symphony of small miracles, every day.**
+
+A browser game about aircraft maintenance. You are the Lead Production Superintendent of a fictional
+12-jet F-16 squadron. Plan the month, run the flightline, make every takeoff and meet the sortie contract.
+
+The whole game is one file: download [`index.html`](index.html) and open it in a recent browser. There is
+nothing to install. It loads two fonts from Google Fonts and nothing else.
+
+> This is a game, not training or official guidance. Do not add real aircraft, personnel or maintenance data.
+
+## How to play
+
+1. **Plan the month.** Choose 1, 2 or 4 weeks (42, 84 or 168 sorties). The game works out how many lines to
+   schedule from the contract and attrition. Set the turn pattern, spares and scheduled maintenance for each
+   day, or tap **Draft it for me**.
+2. **Brief the day.** Check the weather, the overnight notes and which jet has which line.
+3. **Run the shift.** Tap a jet and send crews to its jobs: preflight, LOX and fluids, fuel, load, JOAP, ER,
+   launch, recovery, repairs and scheduled maintenance. Tap a job to pick the crew yourself by AFSC, skill
+   level, experience, certifications and fatigue. Up to three expediters can run the standard jobs for you.
+4. **Answer the radio.** Crews call for more hands, gear, a Red X inspector, an engine run or parts. They, and
+   their gear, stay tied up until you answer.
+5. **Turn it over.** Tell night shift which jets to fix first.
+
+Watch for Code 3 breaks, in-flight emergencies, Red Balls, lost tools, broken carts, appointments and
+lightning within 5. A takeoff more than 14 minutes late counts against you, and at 30 minutes the line is lost.
+
+Every kind of work is an instrument in the music. When a crew stops, its part goes quiet. The **Score** view
+shows the day as sheet music, with a stave for each jet and a flag for each takeoff.
+
+| Key | Does |
+| --- | --- |
+| Space | Changes speed: normal, fast, stopped |
+| S | Shows the score |
+| C | Opens the radio |
+| R | Shows people and gear |
+| Arrows | Scroll |
+| Escape | Closes a panel |
+
+The month saves itself in the browser you play in. It does not follow you to another browser or device.
+
+## Rules it follows
+
+The game is based on public guidance such as DAFI 21-101, TO 00-20-1, TO 00-25-172 and DAFMAN 91-203, simplified
+for play. The source PDFs were not opened while building it, and the rules were taken from passages quoted in
+search results. [docs/REFERENCES.md](docs/REFERENCES.md) lists each rule, its source, and what was invented.
+
+## Build and test
+
+The rules, interface, animation and music are written in [Blood](https://github.com/anomalyco/blood) and compiled
+to WebAssembly. Building needs Blood (written with 0.0.28) and Python 3. The browser scripts need Node.js,
+Playwright and Chromium.
+
+```sh
+./build.sh                    # rebuilds index.html
+blood test --skip-tag slow    # rules and interface
+blood test --tag slow         # whole months played by a simulated player
+node web/play_test.js         # plays index.html in a browser
+node web/images.js            # redraws the plane icon inside web/page.html
+```
+
+Change the `.blood` files or `web/page.html`, then rebuild. Do not edit `index.html` by hand.
+
+| File | Holds |
+| --- | --- |
+| `model.blood` | Jets, people, gear, jobs, and which jobs may overlap |
+| `plan.blood` | The month: attrition, turn patterns, scheduled maintenance |
+| `day.blood` | The shift: crews, radio calls, launches, landings, breaks, nights |
+| `save.blood` | Saving, and the checks a save must pass |
+| `scene.blood`, `hud.blood`, `view.blood`, `pen.blood` | Flightline, panels, input and music, drawing commands |
+| `bridge.blood`, `web/page.html` | The browser side: painting, sound synthesis and storage |
+| `rules_tests.blood`, `view_tests.blood`, `bot_tests.blood` | Tests |

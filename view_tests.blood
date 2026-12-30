@@ -1,0 +1,145 @@
+/// The interface: every panel fits, and no tap can break the month.
+namespace prosuper
+
+priv fn at_work(seed: u64) -> Game {
+    let g = Game.start(seed, "")
+    g.resize(390.0, 800.0)
+    g.act(.Begin(10))
+    g.act(.Draft)
+    g.act(.Publish)
+    g.act(.StartShift)
+    g.frame(0.016)
+    g
+}
+
+priv fn fits(g: Game) {
+    for h in g.hits {
+        assert h.x >= -0.01 && h.x + h.w <= g.view.w + 0.01
+        assert h.y >= -0.01 && h.y + h.h <= g.view.h + 0.01
+    }
+}
+
+test "every screen and panel stays on the screen" {
+    let sizes: [(f64, f64); 5] = [(320.0, 568.0), (360.0, 640.0), (390.0, 800.0), (844.0, 390.0), (1440.0, 900.0)]
+    for size in sizes {
+        let g = Game.start(3, "")
+        g.resize(size.0, size.1)
+        g.frame(0.016)
+        fits(g)
+        g.act(.Begin(20))
+        g.frame(0.016)
+        fits(g)
+        g.act(.Draft)
+        g.act(.Publish)
+        g.frame(0.016)
+        fits(g)
+        g.act(.StartShift)
+        let ids = [j.id for j in g.world.jobs if j.work == Work.Preflight]
+        for panel in [Panel.Closed, .Jet(0), .Crew(ids[0]), .Radio, .People, .Menu, .Help, .Rules, .Swap(g.world.lines[0].id), .ConfirmNew] {
+            g.view.panel = panel
+            g.view.speed = 0
+            for _ in 0..3 { g.frame(0.016) }
+            fits(g)
+        }
+    }
+}
+
+test "tapping anywhere at all never breaks the month" (seed: u64) {
+    let g = at_work(seed)
+    for i in 0..2500u64 {
+        let x = grain(seed * 7919 + i, 1) * 390.0
+        let y = grain(seed * 7919 + i, 2) * 800.0
+        g.press(x, y)
+        if i % 9 == 0 { g.drag(x, y - 60.0) }
+        g.release(x, y)
+        if i % 13 == 0 { g.key((i / 13 % 14).to_u32()) }
+        g.frame(0.1)
+        if i % 50 == 0 { assert g.world.sound() }
+    }
+    assert g.world.sound()
+}
+
+test "playing by taps alone gets a jet its crew" {
+    let g = at_work(5)
+    let t = g.world.lines[0].tail.to_u64()
+    g.act(.Pick(t))
+    g.frame(0.016)
+    let sent = false
+    for h in g.hits.clone() {
+        if h.act is .Send(_) && !sent {
+            g.press(h.x + 5.0, h.y + 5.0)
+            g.release(h.x + 5.0, h.y + 5.0)
+            sent = true
+        }
+    }
+    assert sent
+    let busy: i64 = 0
+    for p in g.world.people { if p.job != 0 { busy += 1 } }
+    assert busy >= 1
+}
+
+test "a broken save starts a new month" {
+    for text in ["", "{", "null", "{\"version\":1}", "[1,2,3]"] {
+        let g = Game.start(1, text)
+        assert g.view.title
+        assert g.world.sound()
+    }
+}
+
+test "a saved shift opens stopped, where it was left" {
+    let g = at_work(9)
+    for _ in 0..200 { g.frame(0.1) }
+    let text = g.world.save()
+    let back = Game.start(1, text)
+    assert !back.view.title
+    assert back.view.speed == 0
+    for _ in 0..20 { back.frame(0.1) }
+    assert back.world.clock == g.world.clock
+}
+
+/// Prints moments of real days so a person can look at them in the browser.
+@tag("scenes")
+test "scenes" {
+    let want: [str; 6] = ["launch", "storm", "ife", "radio", "turnover", "report"]
+    let got: Vec<str> = []
+    for seed in 0..14u64 {
+        let w = World.fresh(seed + 300, 5)
+        w.draft()
+        while w.stage != Stage.Report {
+            if w.stage == Stage.Plan { w.open_day() }
+            w.start_shift()
+            let m: u64 = 0
+            while w.stage == Stage.Shift && m < 900 {
+                let ev: Vec<Event> = []
+                if m % 9 == 0 { manage(mut w, 9, mut ev) }
+                w.step(1.0, mut ev)
+                let up: i64 = 0
+                let ife = false
+                let held: i64 = 0
+                for t in w.tails {
+                    if t.place == Place.Roll || t.place == Place.TaxiOut { up += 1 }
+                    if t.ife && t.place == Place.Landing { ife = true }
+                }
+                for j in w.jobs { if j.state == State.Held && !w.answered(j) { held += 1 } }
+                let now = if up >= 2 && !got.contains("launch") { "launch" } else if w.storm && w.clock > 520.0 && !got.contains("storm") { "storm" } else if ife && !got.contains("ife") { "ife" } else if held >= 3 && !got.contains("radio") { "radio" } else { "" }
+                if !now.is_empty() {
+                    got.push(now.clone())
+                    let _ = dbg("SCENE $now ${w.save()}")
+                }
+                if w.home && w.clock > 900.0 { let _ = w.call_it() }
+                m += 1
+            }
+            if w.stage == Stage.Turnover && !got.contains("turnover") {
+                got.push("turnover")
+                let _ = dbg("SCENE turnover ${w.save()}")
+            }
+            w.run_night()
+        }
+        if !got.contains("report") {
+            got.push("report")
+            let _ = dbg("SCENE report ${w.save()}")
+        }
+        if got.len() == want.len() { break }
+    }
+    assert got.len() == want.len()
+}

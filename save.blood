@@ -1,0 +1,48 @@
+/// Saved games are the world as JSON, checked before they are trusted.
+namespace prosuper
+
+pub fn World.save(w: World) -> str { std.json.encode(w) }
+
+/// Reads a save. Anything damaged, or from another version, is refused rather than half loaded.
+pub fn World.load(text: str) -> Option<World> {
+    let w: World = try { std.json.decode<World>(text)? } catch { _ => { return .None } }
+    if !w.sound() { return .None }
+    .Some(move w)
+}
+
+/// The rules every reachable world keeps. Tests check it after random play too.
+pub fn World.sound(w: World) -> bool {
+    if w.version != 1 || w.tails.len() != FLEET || w.people.len() == 0 || w.people.len() > 80 { return false }
+    if w.days < 1 || w.days > 31 || w.day < 1 || w.day > w.days || w.plan.len() != w.days.to_u64() { return false }
+    if !(w.clock >= 0.0 && w.clock < 1440.0) { return false }
+    for d in w.dues { if d.tail >= FLEET || d.left < 0 || d.start < 0 { return false } }
+    for l in w.lines {
+        if l.tail >= FLEET.to_i64() || l.tail < -1 { return false }
+        // One jet cannot be promised to two lines of the same go.
+        for o in w.lines { if o.id != l.id && o.tail == l.tail && l.tail >= 0 && o.go == l.go && o.fate == Fate.Set && l.fate == Fate.Set { return false } }
+    }
+    for j in w.jobs {
+        if j.tail >= FLEET || !(j.total > 0.0) || !(j.left <= j.total + 0.01) { return false }
+        let crew: i64 = 0
+        for p in w.people { if p.job == j.id && !p.helper { crew += 1 } }
+        let s = j.spec()
+        if j.state == State.Open && crew != 0 { return false }
+        if j.state != State.Open && w.stage == Stage.Shift && crew != s.na + s.nb { return false }
+        // Jobs under way on one jet never clash.
+        if j.state != State.Open { for o in w.jobs { if o.id != j.id && o.tail == j.tail && o.state != State.Open && clash(j, o) is .Some(_) { return false } } }
+    }
+    for p in w.people {
+        if !(p.leg >= 0.0 && p.leg <= 1.0) || !(p.tired >= 0.0 && p.tired <= 100.0) { return false }
+        if p.job != 0 && w.job_index(p.job) is .None { return false }
+    }
+    for u in w.units {
+        if !(u.leg >= 0.0 && u.leg <= 1.0) { return false }
+        if u.job != 0 && w.job_index(u.job) is .None { return false }
+    }
+    // Nothing with an open Red X, or without a signed ER, is moving under its own power.
+    for t in 0..FLEET {
+        let x = w.tails[t]
+        if x.place == Place.TaxiOut || x.place == Place.Ready || x.place == Place.Roll { if !x.released { return false } }
+    }
+    true
+}
