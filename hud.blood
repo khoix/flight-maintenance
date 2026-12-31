@@ -6,6 +6,8 @@ pub enum Look { Go, Solid, Quiet, Red }
 
 pub fn Game.paint(mut g: Game) {
     g.pen.clear()
+    let (track, level) = g.music()
+    g.pen.music(track, level)
     g.view.scroll_max = 0.0
     g.pen.rect(0.0, 0.0, g.view.w, g.view.h, INK)
     if g.view.title { g.page_title() } else {
@@ -1006,7 +1008,7 @@ priv fn Game.panel_help(mut g: Game, x: f64, y: f64, w: f64, h: f64) {
         ("Answer the Radio", "A crew that needs help stops until you answer, and its people and gear stay tied up."),
         ("Make the Time", "Aircrew show 50 minutes before takeoff. More than 14 minutes late counts against you, and at 30 minutes the line is lost."),
         ("Turn Them", "After landing, recover the jet, get the oil sample to the lab within 75 minutes, inspect, service, fuel and sign again."),
-        ("Listen", "Every kind of work is an instrument. When a crew stops, its part goes quiet."),
+        ("Sound", "The menu switches between music and effects, effects only, and silent."),
         ("Keys", "Space changes speed, S shows the score, C opens the radio, R the people, Escape closes."),
     ])
 }

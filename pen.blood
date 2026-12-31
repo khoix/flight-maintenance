@@ -105,8 +105,8 @@ pub fn Pen.both(mut p: Pen, points: [f64], c: u32) {
     for i in 0..points.len() { p.ops.push(if i % 2 == 0 { -points[i] } else { points[i] }) }
     p.put([c.to_f64()])
 }
-/// One note: which instrument, its pitch as a MIDI number, loudness 0 to 1 and seconds.
-pub fn Pen.note(mut p: Pen, voice: u64, pitch: f64, loud: f64, long: f64) { p.put([22.0, voice.to_f64(), pitch, loud, long]) }
+/// The background music: which track, and how loud from 0 to 1.
+pub fn Pen.music(mut p: Pen, track: u64, level: f64) { p.put([22.0, track.to_f64(), level]) }
 
 // ── Colour ──────────────────────────────────────────────────────────────────────────────────────
 

@@ -7,7 +7,7 @@ A browser game about aircraft maintenance. You are the Lead Production Superinte
 
 Play it at <https://khoix.github.io/flight-maintenance/>. On a phone, use **Add to Home Screen** to install it. After
 the first visit it also works offline. Nothing is loaded from other sites. [`index.html`](index.html) still plays on
-its own if you download it, without the game's fonts.
+its own if you download it, without the game's fonts and music.
 
 > This is a game, not training or official guidance. Do not add real aircraft, personnel or maintenance data.
 
@@ -31,7 +31,7 @@ Watch for Code 3 breaks, in-flight emergencies, Red Balls, lost tools, broken ca
 lightning within 5. A takeoff more than 14 minutes late counts against you, and at 30 minutes the line is lost.
 If the launch had started it is a ground abort, otherwise it is an MND. Both count against FSE.
 
-Every kind of work is an instrument in the music. When a crew stops, its part goes quiet. The **Score** view
+The shift and the planning screens each have their own music, which drops to 40% under a menu. The **Score** view
 shows the day as sheet music, with a stave for each jet and a flag for each takeoff.
 
 | Key | Does |
@@ -53,7 +53,7 @@ search results. [docs/REFERENCES.md](docs/REFERENCES.md) lists each rule, its so
 
 ## Build and test
 
-The rules, interface, animation and music are written in [Blood](https://github.com/anomalyco/blood) and compiled
+The rules, interface and animation are written in [Blood](https://github.com/anomalyco/blood) and compiled
 to WebAssembly. Building needs Blood (written with 0.0.28) and Python 3. The browser scripts need Node.js,
 Playwright and Chromium.
 
@@ -64,6 +64,7 @@ blood test --tag slow         # whole months played by a simulated player
 node web/play_test.js         # plays index.html in a browser
 node web/pwa_test.js          # checks installing, offline play and the link preview
 node web/sound_test.js        # checks that phones can hear it
+node web/music_test.js        # checks both tracks, the volume under menus and the loop joins
 node web/images.js            # redraws the plane icons in icons/
 ```
 
@@ -79,5 +80,6 @@ Change the `.blood` files or `web/page.html`, then rebuild. Do not edit `index.h
 | `scene.blood`, `hud.blood`, `view.blood`, `pen.blood` | Flightline, panels, input and music, drawing commands |
 | `bridge.blood`, `web/page.html` | The browser side: painting, sound synthesis and storage |
 | `manifest.webmanifest`, `sw.js`, `icons/`, `fonts/` | Installing it as an app and playing offline |
+| `music/` | Two loops made with Suno. Give a new track a new file name, or installed copies keep the old one |
 | `preview.png` | The picture for link previews. If the site moves, change its address in `web/page.html` |
 | `rules_tests.blood`, `week_tests.blood`, `view_tests.blood`, `bot_tests.blood` | Tests |

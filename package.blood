@@ -1,5 +1,5 @@
 /// Pro Super: a month as a fighter squadron's Lead Production Superintendent.
-/// Rules, animation, interface and music are Blood; `web/` holds the thin page that paints and plays.
+/// Rules, animation and interface are Blood; `web/` holds the thin page that paints and plays.
 Package {
     name: "prosuper"
     entry: "prosuper"
