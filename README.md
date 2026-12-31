@@ -15,7 +15,7 @@ its own if you download it, without the game's fonts and music.
 
 1. **Plan the month.** Choose 1, 2 or 4 weeks (42, 84 or 168 sorties). The game works out how many lines to
    schedule from the contract and attrition. Set the turn pattern, spares and scheduled maintenance for each
-   day, put tails on lines and spares in the weekly grid, or tap **Draft It for Me**.
+   day, put tails on lines and spares in the weekly grid (it shows how each jet is set up now), or tap **Draft It for Me**.
 2. **Brief the day.** Check the weather, the overnight notes and which jet has which line. If a scheduled jet is
    down, the game suggests a replacement and you choose.
 3. **Run the shift.** Tap a jet and send crews to its jobs: preflight, LOX and fluids, fuel, load, JOAP, ER,

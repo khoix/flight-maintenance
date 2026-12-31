@@ -205,7 +205,7 @@ priv fn Game.page_title(mut g: Game) {
 
 // ── Planning ────────────────────────────────────────────────────────────────────────────────────
 
-priv fn Fit.short(f: Fit) -> str { match f { .Clean => "Clean", .Air => "A/A", .Ground => "A/G" } }
+pub fn Fit.short(f: Fit) -> str { match f { .Clean => "Clean", .Air => "A/A", .Ground => "A/G" } }
 
 priv fn Game.figure(mut g: Game, x: f64, y: f64, w: f64, value: str, label: str, c: u32) {
     g.pen.say(value, x + w * 0.5, y + 25.0, 26.0, .Display, .Centre, w - 4.0, c)

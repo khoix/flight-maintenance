@@ -122,6 +122,27 @@ pub fn World.target(w: World, tail: u64, from: i64) -> Option<Fit> {
     match w.next_use(tail, from) { .Some(b) => .Some(w.day_plan(b.day).fit_at(b.go, b.spot)), .None => .None }
 }
 
+/// Will this jet have to be reconfigured for what it is scheduled to do that day? This follows it from
+/// how it is set up now, through your own target and everything it is scheduled for before then.
+pub fn World.must_change(w: World, tail: u64, day: i64) -> bool {
+    let fit = w.tails[tail].fit
+    let last = -1.0
+    // Today's lines are already under way during a shift, so start from the last of them.
+    for l in w.lines { if w.stage == Stage.Shift && l.tail == tail.to_i64() && l.fate == Fate.Set && l.at > last {
+        last = l.at
+        fit = l.fit
+    } }
+    if w.tails[tail].goal is .Some(f) { fit = f }
+    for d in w.next_day()..day + 1 {
+        for b in w.duties(tail, d) {
+            let need = w.day_plan(d).fit_at(b.go, b.spot)
+            if need != fit && d == day { return true }
+            fit = need
+        }
+    }
+    false
+}
+
 pub fn World.set_goal(mut w: World, tail: u64, goal: Option<Fit>) {
     w.tails[tail].goal = goal
     if w.stage == Stage.Shift { w.refresh(tail) }
