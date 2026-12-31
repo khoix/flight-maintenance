@@ -393,7 +393,7 @@ priv fn Game.nums(g: Game, ts: Vec<u64>) -> str {
 priv fn Game.page_shift(mut g: Game) {
     let (vw, vh) = (g.view.w, g.view.h)
     let wide = g.view.wide()
-    let side = if wide { std.f64.clamp(vw * 0.42, 300.0, 384.0) } else { 0.0 }
+    let side = g.view.side()
     let top = 112.0
     let foot = if g.view.short() { 48.0 } else { 66.0 }
     let mw = vw - side
@@ -518,25 +518,70 @@ priv fn Game.paint_chips(mut g: Game, w: f64) {
     let show: Vec<Line> = []
     for l in g.world.lines { if l.fate == Fate.Set { show.push(l) } }
     for l in g.world.lines { if l.fate == Fate.Flying { show.push(l) } }
-    let cw = 74.0
-    let most = ((w - 12.0) / (cw + 4.0)).to_u64()
     if show.len() == 0 {
+        g.view.strip.max = 0.0
         let q = std.f64.min(w - 20.0, 360.0)
         if g.world.home { g.button(10.0, 64.0, q, 42.0, "End the Shift", "", .EndShift, .Go, true) }
         return
     }
-    for i in 0..std.num.min(most, show.len()) {
-        let l = show[i]
-        let x = 8.0 + i.to_f64() * (cw + 4.0)
-        let soon = l.fate == Fate.Set && l.at - g.world.clock < 45.0
-        let (text, c) = g.line_state(l)
-        g.pen.round(x, 62.0, cw, 45.0, 7.0, 0x2a3843ff)
-        g.pen.rect(x + 4.0, 102.0, cw - 8.0, 3.0, c)
-        g.pen.say(if l.fate == Fate.Flying { "Up" } else { hhmm(l.at) }, x + 7.0, 79.0, 15.5, .Bold, .Left, 36.0, if soon { AMBER } else { CREAM })
-        g.pen.say(if l.tail >= 0 { "${g.num(l.tail.to_u64())}" } else { "" }, x + cw - 7.0, 79.0, 14.5, .Body, .Right, 30.0, 0xb9c4ccff)
-        g.pen.say(text, x + cw * 0.5, 97.0, 13.5, .Bold, .Centre, cw - 8.0, c)
-        g.pen.hit(x, 60.0, cw + 4.0, 50.0, if l.tail >= 0 { .Show(Panel.Jet(l.tail.to_u64())) } else { .Show(Panel.Swap(l.id)) })
+    let gap = 4.0
+    let n = show.len().to_f64()
+    let cw = 74.0
+    let all = n * (cw + gap) - gap
+    if all <= w - 16.0 {
+        // They all fit: in the middle of a phone, or lined up with the clock beside a panel.
+        g.view.strip.max = 0.0
+        let x = if g.view.wide() { 8.0 } else { (w - all) * 0.5 }
+        for i in 0..show.len() { g.chip(show[i], x + i.to_f64() * (cw + gap), cw, 0.0, w) }
+        return
     }
+    // More than fit: show whole ones between two arrows, and scroll the rest.
+    let room = w - 68.0
+    let most = std.f64.max(std.f64.floor((room + gap) / 74.0), 1.0)
+    cw = std.f64.min((room + gap) / most - gap, cw)
+    let step = cw + gap
+    let span = most * step - gap
+    let left = (w - span) * 0.5
+    g.view.strip.step = step
+    g.view.strip.page = most
+    g.view.strip.max = (n - most) * step
+    g.view.strip.at = std.f64.clamp(g.view.strip.at, 0.0, g.view.strip.max)
+    let at = g.view.strip.at
+    g.pen.clip(left, 60.0, span, 50.0)
+    for i in 0..show.len() {
+        let x = left + i.to_f64() * step - at
+        if x + cw > left && x < left + span { g.chip(show[i], x, cw, left, left + span) }
+    }
+    g.pen.pop()
+    let side = std.f64.min(left - 4.0, 44.0)
+    if at > 1.0 { g.strip_arrow(left - side - 2.0, side, -1) }
+    if at < g.view.strip.max - 1.0 { g.strip_arrow(left + span + 2.0, side, 1) }
+}
+
+priv fn Game.strip_arrow(mut g: Game, x: f64, w: f64, by: i64) {
+    let mid = x + w * 0.5
+    let d = by.to_f64() * 5.0
+    g.pen.round(x + 1.0, 62.0, w - 2.0, 45.0, 7.0, 0x34424eff)
+    g.pen.line(mid - d * 0.6, 76.5, mid + d * 0.6, 84.5, 2.8, CREAM)
+    g.pen.line(mid + d * 0.6, 84.5, mid - d * 0.6, 92.5, 2.8, CREAM)
+    g.pen.hit(x, 60.0, w, 50.0, .Strip(by))
+}
+
+/// One takeoff. It can only be tapped between `from` and `to`, so one that is half scrolled away stays in its lane.
+priv fn Game.chip(mut g: Game, l: Line, x: f64, cw: f64, from: f64, to: f64) {
+    let soon = l.fate == Fate.Set && l.at - g.world.clock < 45.0
+    let (text, c) = g.line_state(l)
+    g.pen.round(x, 62.0, cw, 45.0, 7.0, 0x2a3843ff)
+    g.pen.rect(x + 4.0, 102.0, cw - 8.0, 3.0, c)
+    // Narrow phones need smaller figures to keep the time and the tail apart.
+    let tight = cw < 73.0
+    let edge = if tight { 5.5 } else { 7.0 }
+    g.pen.say(if l.fate == Fate.Flying { "Up" } else { hhmm(l.at) }, x + edge, 79.0, if tight { 14.0 } else { 15.5 }, .Bold, .Left, 36.0, if soon { AMBER } else { CREAM })
+    g.pen.say(if l.tail >= 0 { "${g.num(l.tail.to_u64())}" } else { "" }, x + cw - edge, 79.0, if tight { 13.0 } else { 14.5 }, .Body, .Right, 30.0, 0xb9c4ccff)
+    g.pen.say(text, x + cw * 0.5, 97.0, 13.5, .Bold, .Centre, cw - 8.0, c)
+    let a = std.f64.max(x, from)
+    let b = std.f64.min(x + cw + 4.0, to)
+    if b > a { g.pen.hit(a, 60.0, b - a, 50.0, if l.tail >= 0 { .Show(Panel.Jet(l.tail.to_u64())) } else { .Show(Panel.Swap(l.id)) }) }
 }
 
 priv fn Game.line_state(g: Game, l: Line) -> (str, u32) {

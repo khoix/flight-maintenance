@@ -188,6 +188,60 @@ test "each jet shows the weapons it carries, and lies over its shadow" {
     }
 }
 
+/// The takeoffs that can be tapped along the top, left to right.
+priv fn strip_hits(g: Game) -> Vec<Hit> { [h for h in g.hits if h.y == 60.0 && (h.act is .Show(_))] }
+priv fn arrow(g: Game, by: i64) -> Option<Hit> {
+    for h in g.hits { if h.act == Act.Strip(by) { return .Some(h) } }
+    .None
+}
+priv fn settle(mut g: Game) { for _ in 0..40 { g.frame(0.03) } }
+
+test "takeoffs along the top are centred, swipe, and have arrows only where there is more" {
+    for width in [320.0f64, 360.0, 390.0, 430.0] {
+        let g = at_work(5)
+        g.resize(width, 800.0)
+        g.view.speed = 0
+        settle(mut g)
+        fits(g)
+        let first = strip_hits(g)
+        assert first.len() >= 3
+        let last = first[first.len() - 1]
+        // The middle of what shows is the middle of the screen.
+        assert std.f64.abs((first[0].x + last.x + last.w) * 0.5 - width * 0.5) < 3.0
+        assert arrow(g, -1) is .None
+        let .Some(next) = arrow(g, 1) else { assert false
+            return }
+        // An arrow shows new ones, and the way back appears.
+        g.press(next.x + 5.0, 80.0)
+        g.release(next.x + 5.0, 80.0)
+        settle(mut g)
+        fits(g)
+        assert strip_hits(g)[0].act != first[0].act
+        assert arrow(g, -1) is .Some(_)
+        for _ in 0..6 { g.act(.Strip(1)) }
+        settle(mut g)
+        assert arrow(g, 1) is .None
+        assert g.view.strip.at == g.view.strip.max
+        // Swiping right goes back, opens nothing and rests on a whole takeoff.
+        for _ in 0..12 {
+            g.press(width * 0.3, 80.0)
+            g.drag(width * 0.5, 82.0)
+            g.frame(0.016)
+            fits(g)
+            g.drag(width * 0.7, 84.0)
+            g.release(width * 0.7, 84.0)
+            settle(mut g)
+        }
+        assert g.view.panel == Panel.Closed
+        assert g.view.strip.at == 0.0
+        assert strip_hits(g)[0].act == first[0].act
+        // A tap still opens the jet.
+        g.press(first[1].x + 20.0, 80.0)
+        g.release(first[1].x + 20.0, 80.0)
+        assert g.view.panel == Panel.Jet(g.world.lines[1].tail.to_u64())
+    }
+}
+
 test "one tap closes the rules" {
     let g = at_work(4)
     g.act(.Show(Panel.Menu))

@@ -36,6 +36,8 @@ people are up, or the clock is stopped. The clock stops while the menu is up. Th
 volume and a mute for master, music and effects, remembered on the device. The **Score** view
 shows the day as sheet music, with a stave for each jet and a flag for each takeoff.
 
+Swipe the takeoffs along the top to see later ones, or use the arrows beside them.
+
 Tap the speed button to start or stop the clock. Hold it to run fast.
 
 | Key | Does |
