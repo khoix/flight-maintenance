@@ -1,4 +1,4 @@
-// Draws the plane icons in icons/: browser tab, home screen and installed app. preview.png is a finished picture, not drawn here.
+// Draws the plane icons in icons/: browser tab, home screen and installed app, and the jets in web/jets.webp. preview.png is a finished picture, not drawn here.
 // Run: node web/images.js  (needs Playwright and Chromium)
 const { chromium } = require('playwright'), path = require('path');
 const half = [[0,-1],[.06,-.8],[.12,-.5],[.2,-.18],[.78,.36],[.78,.54],[.2,.56],[.2,.64],[.46,.82],[.46,.96],[.12,.92],[0,.92]];
@@ -14,5 +14,14 @@ const icon = (size, round, fit) => `<svg xmlns="http://www.w3.org/2000/svg" widt
     await p.setContent(`<style>*{margin:0}svg{display:block}</style>${icon(size, round, fit)}`);
     await p.screenshot({ path: path.join(__dirname, '../icons', name + '.png'), omitBackground: round > 0 });
   }
+  const { width, height, svg } = require('./jets.js').sheet(200);
+  await p.setViewportSize({ width, height }); await p.setContent(`<style>*{margin:0}svg{display:block}</style>${svg}`);
+  const png = (await p.screenshot({ omitBackground: true })).toString('base64');
+  const webp = await p.evaluate(async png => {
+    const i = new Image(); i.src = 'data:image/png;base64,' + png; await i.decode();
+    const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; c.getContext('2d').drawImage(i, 0, 0);
+    return c.toDataURL('image/webp', .9).split(',')[1];
+  }, png);
+  require('fs').writeFileSync(path.join(__dirname, 'jets.webp'), Buffer.from(webp, 'base64'));
   await b.close();
 })().catch(e => { console.error(e.message); process.exit(1); });

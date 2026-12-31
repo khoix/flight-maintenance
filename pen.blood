@@ -105,6 +105,8 @@ pub fn Pen.both(mut p: Pen, points: [f64], c: u32) {
     for i in 0..points.len() { p.ops.push(if i % 2 == 0 { -points[i] } else { points[i] }) }
     p.put([c.to_f64()])
 }
+/// One of the page's ready-made jet pictures, `size` from its middle to its nose.
+pub fn Pen.sprite(mut p: Pen, id: u64, x: f64, y: f64, size: f64, angle: f64, alpha: f64) { p.put([17.0, id.to_f64(), x, y, size, angle, alpha]) }
 /// The background music: which track, and how loud from 0 to 1.
 pub fn Pen.music(mut p: Pen, track: u64, level: f64) { p.put([22.0, track.to_f64(), level]) }
 /// The sound settings, for the page to apply to the effects and to remember.

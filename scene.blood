@@ -202,53 +202,34 @@ pub fn draw_ground(mut p: Pen, r: Ramp, w: World) {
     } else if w.clock < 520.0 { p.rect(r.x, r.y, r.w, r.h, fade(0xffb067ff, (520.0 - w.clock) / 70.0 * 0.12)) }
 }
 
-/// A top-down fighter, nose up, about two units long.
+/// The page's jet pictures, in the order web/jets.js draws them.
+const SHADOW: u64 = 0
+pub fn Tail.picture(t: Tail) -> u64 { match t.fit { .Clean => 1, .Air => 2, .Ground => if t.armed { 4 } else { 3 } } }
+
+/// A jet from above. `s` is half its length, `high` how far it is off the ground and `burn` its afterburner.
 pub fn draw_jet(mut p: Pen, t: Tail, x: f64, y: f64, s: f64, angle: f64, high: f64, burn: f64) {
-    if high > 0.0 { jet_shape(mut p, x + high * 14.0, y + high * 26.0, s * 0.95, angle, 0x00000038, 0x00000038, 0x00000038) } else {
-        jet_shape(mut p, x + 2.5, y + 3.5, s, angle, 0x00000030, 0x00000030, 0x00000030)
-    }
+    // The light comes from one side, so the shadow falls the same way however the jet turns.
+    if high > 0.0 { p.sprite(SHADOW, x + s * 0.08 + high * 14.0, y + s * 0.11 + high * 26.0, s * 0.95, angle, 0.35) } else { p.sprite(SHADOW, x + s * 0.08, y + s * 0.11, s, angle, 0.5) }
     if burn > 0.0 {
         p.turn(x, y, s, angle)
-        p.glow(0.0, 1.15, 0.9 * burn, 0xffb24ae0)
-        p.poly([-0.09, 0.86, 0.09, 0.86, 0.0, 0.95 + burn * 0.85], 0xffd98aff)
-        p.poly([-0.05, 0.86, 0.05, 0.86, 0.0, 0.95 + burn * 0.4], 0xffffffff)
+        p.glow(0.0, 1.22, 0.62 * burn, 0xffa640d0)
+        p.poly([-0.055, 0.95, 0.055, 0.95, 0.022, 1.0 + burn * 0.45, 0.0, 1.0 + burn * 0.78, -0.022, 1.0 + burn * 0.45], 0xffb347e0)
+        p.poly([-0.034, 0.95, 0.034, 0.95, 0.0, 1.0 + burn * 0.5], 0xfff3cfff)
+        for i in 0..3u64 { p.circle(0.0, 1.05 + i.to_f64() * 0.115 * burn, 0.024 - i.to_f64() * 0.005, 0xffffffff) }
         p.pop()
     }
-    jet_shape(mut p, x, y, s, angle, 0x7f8b95ff, 0x95a1aaff, 0x66727cff)
-    p.turn(x, y, s, angle)
-    match t.fit {
-        .Clean => {}
-        .Air => {
-            for side in 0..2u64 {
-                let k = if side == 0 { -1.0 } else { 1.0 }
-                p.line(k * 0.74, -0.06, k * 0.74, 0.50, 0.055, 0xf2f2ecff)
-                p.line(k * 0.50, 0.06, k * 0.50, 0.56, 0.05, 0xf2f2ecff)
-            }
-        }
-        .Ground => {
-            for side in 0..2u64 {
-                let k = if side == 0 { -1.0 } else { 1.0 }
-                p.line(k * 0.30, 0.02, k * 0.30, 0.48, 0.13, 0xa9b3baff)
-                if t.armed { p.line(k * 0.52, 0.16, k * 0.52, 0.46, 0.10, 0x3f6b3fff) }
-            }
-        }
+    p.sprite(t.picture(), x, y, s, angle, 1.0)
+    if burn > 0.0 {
+        p.turn(x, y, s, angle)
+        p.circle(0.0, 0.965, 0.045, 0xffe9b8ff)
+        p.pop()
     }
-    p.pop()
-}
-
-priv fn jet_shape(mut p: Pen, x: f64, y: f64, s: f64, angle: f64, body: u32, light: u32, dark: u32) {
-    p.turn(x, y, s, angle)
-    p.both([0.0, -0.12, 0.13, -0.16, 0.70, 0.36, 0.70, 0.50, 0.13, 0.52, 0.0, 0.52], body)
-    p.both([0.08, 0.60, 0.40, 0.80, 0.40, 0.92, 0.10, 0.90], body)
-    p.both([0.0, -1.0, 0.05, -0.80, 0.09, -0.52, 0.17, -0.18, 0.15, 0.62, 0.09, 0.90, 0.0, 0.90], light)
-    if body != dark {
-        p.poly([-0.055, -0.70, 0.0, -0.80, 0.055, -0.70, 0.06, -0.46, 0.0, -0.36, -0.06, -0.46], 0x2b2f28ff)
-        p.poly([-0.03, -0.70, 0.0, -0.76, 0.0, -0.44, -0.035, -0.50], 0xb08a4cff)
-        p.poly([-0.022, 0.30, 0.0, 0.20, 0.022, 0.30, 0.022, 0.86, -0.022, 0.86], dark)
-        p.both([0.13, 0.42, 0.70, 0.40, 0.70, 0.50, 0.13, 0.52], dark)
-        p.rect(-0.08, 0.84, 0.16, 0.08, 0x3a3f43ff)
+    // The number on the wing, once the jet is big enough to read it.
+    if s >= 50.0 {
+        p.turn(x, y, 1.0, angle)
+        p.say("${t.num}", s * -0.37, s * 0.41, s * 0.085, .Display, .Centre, s * 0.3, 0x2f3a42ff)
+        p.pop()
     }
-    p.pop()
 }
 
 /// The runs people and vehicles take: out of the shop, along the road, up the lane, to the jet.

@@ -74,6 +74,25 @@ function box(x, y, w, h, r) {
   ctx.roundRect(x, y, Math.max(w, 0), Math.max(h, 0), Math.max(0, Math.min(r, w / 2, h / 2)));
 }
 
+// The jets, drawn ahead of time by web/jets.js. Each cell is 1.8 by 2.3 jet half-lengths.
+const JETS = 5, JET_W = 1.8, JET_H = 2.3, sheets = [];
+{
+  const art = new Image(); art.src = 'data:image/webp;base64,/*JETS*/';
+  // Smaller copies too, because shrinking a picture a long way in one step looks jagged.
+  art.decode().then(() => { let from = art; for (let k = 1; k <= 8; k *= 2) {
+    const c = document.createElement('canvas'); c.width = Math.round(art.width / k); c.height = Math.round(art.height / k);
+    const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(from, 0, 0, c.width, c.height); sheets.push(from = c);
+  } }).catch(e => console.error('No jets', e));
+}
+function sprite(id, x, y, size, angle, alpha) {
+  let s = sheets[0]; if (!s) return;
+  for (const c of sheets) if (c.height / JET_H >= size * scale) s = c;
+  const w = s.width / JETS;
+  ctx.save(); ctx.translate(x, y); if (angle) ctx.rotate(angle); ctx.globalAlpha = alpha; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(s, id * w, 0, w, s.height, -JET_W / 2 * size, -JET_H / 2 * size, JET_W * size, JET_H * size);
+  ctx.restore();
+}
+
 function paint(o, n, bytes) {
   const words = (at, len) => utf8.decode(bytes.subarray(at, at + len));
   const TAU = Math.PI * 2;
@@ -104,6 +123,7 @@ function paint(o, n, bytes) {
       }
       case 15: ctx.save(); ctx.translate(o[i+1], o[i+2]); ctx.rotate(o[i+4]); ctx.scale(o[i+3], o[i+3]); i += 5; break;
       case 16: { const k = o[i+1]; ctx.beginPath(); for (let j = 0; j < k; j++) ctx.lineTo(o[i+2+j*2], o[i+3+j*2]); ctx.closePath(); ctx.fillStyle = css(o[i+2+k*2]); ctx.fill(); i += 3 + k * 2; break; }
+      case 17: sprite(o[i+1], o[i+2], o[i+3], o[i+4], o[i+5], o[i+6]); i += 7; break;
       case 20: play(o[i+1]); i += 2; break;
       case 21: say.textContent = words(o[i+1], o[i+2]); i += 3; break;
       case 22: music(o[i+1], o[i+2]); i += 3; break;
