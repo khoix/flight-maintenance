@@ -19,6 +19,10 @@ const server = http.createServer((q, r) => { const f = path.join(root, q.url ===
   m = await now(); assert.equal(m.count, 2); assert(Math.abs(m.length - 56.824) < .001, 'the shift track'); assert(Math.abs(m.gain - .45) < .02);
   await tap(351, 764); await p.waitForTimeout(1200); m = await now(); assert(Math.abs(m.gain - .18) < .01, '40% under the menu: ' + m.gain);
   await p.keyboard.press('Escape'); await p.waitForTimeout(1200); m = await now(); assert(Math.abs(m.gain - .45) < .02, 'back up again: ' + m.gain);
+  for (const key of ['c', 'r', 's']) {  // Radio, people, score
+    await p.keyboard.press(key); await p.waitForTimeout(900); m = await now(); assert(Math.abs(m.gain - .18) < .02, '40% for ' + key + ': ' + m.gain);
+    await p.keyboard.press(key === 's' ? 's' : 'Escape'); await p.waitForTimeout(900); m = await now(); assert(Math.abs(m.gain - .45) < .02, 'back up after ' + key + ': ' + m.gain);
+  }
   // The join: no silence there, and no jump bigger than the music makes by itself.
   const joins = await p.evaluate(async () => { const out = []; for (const s of loops.filter(s => s.buffer?.duration > 30)) {
     const rate = s.buffer.sampleRate, len = s.loopEnd - s.loopStart, off = new OfflineAudioContext(1, rate * 4, rate), q = off.createBufferSource();

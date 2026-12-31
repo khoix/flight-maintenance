@@ -543,7 +543,7 @@ priv fn Game.paint_nav(mut g: Game, w: f64, y: f64) {
         if on { g.pen.round(x + 4.0, y + 4.0, each - 8.0, nh - 9.0, 10.0, 0x34424eff) }
         let act: Act = match i { 0 => .Score, 1 => .Show(Panel.Radio), 2 => .Show(Panel.People), 3 => .Speed, _ => .Show(Panel.Menu) }
         g.pen.hit(x, y, each, nh, act)
-        let label = match i { 0 => if g.view.score { "Flightline" } else { "Score" }, 1 => "Radio", 2 => "$spare Free", 3 => match g.view.speed { 0 => "Stopped", 1 => "Normal", _ => "Fast" }, _ => "Menu" }
+        let label = match i { 0 => if g.view.score { "Flightline" } else { "Score" }, 1 => "Radio", 2 => "$spare Free", 3 => match g.view.pace() { 0 => "Stopped", 1 => "Normal", _ => "Fast" }, _ => "Menu" }
         match i {
             0 => {
                 if g.view.score { draw_jet(mut g.pen, g.world.tails[0], mid, iy, 13.0, 0.0, 0.0, 0.0) } else {
@@ -564,10 +564,10 @@ priv fn Game.paint_nav(mut g: Game, w: f64, y: f64) {
                 g.pen.round(mid + 2.0, iy + 2.0, 10.0, 8.0, 3.5, 0x9fb0bcff)
             }
             3 => {
-                if g.view.speed == 0 {
+                if g.view.pace() == 0 {
                     g.pen.rect(mid - 7.0, iy - 9.0, 5.0, 18.0, AMBER)
                     g.pen.rect(mid + 2.0, iy - 9.0, 5.0, 18.0, AMBER)
-                } else if g.view.speed == 1 { g.pen.tri(mid - 6.0, iy - 9.0, mid - 6.0, iy + 9.0, mid + 9.0, iy, CREAM) } else {
+                } else if g.view.pace() == 1 { g.pen.tri(mid - 6.0, iy - 9.0, mid - 6.0, iy + 9.0, mid + 9.0, iy, CREAM) } else {
                     g.pen.tri(mid - 11.0, iy - 8.0, mid - 11.0, iy + 8.0, mid, iy, BELT)
                     g.pen.tri(mid, iy - 8.0, mid, iy + 8.0, mid + 11.0, iy, BELT)
                 }
