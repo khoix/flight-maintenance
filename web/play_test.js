@@ -35,7 +35,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   await p.keyboard.press('s'); await wait(300); await shot('score'); await p.keyboard.press('s');
 
   // Reload: the shift comes back stopped at the same minute.
-  await p.reload(); await wait(700); await tap(195, 400); const back = await world();
+  await p.reload(); await wait(700); await tap(195, 400); await shot('resume'); await tap(195, 538); const back = await world();
   assert(Math.abs(back.clock - (await world()).clock) < .01, 'stopped after a reload'); assert(back.clock >= later.clock);
   await p.setViewportSize({ width: 844, height: 390 }); await wait(300); await shot('sideways');
   await p.setViewportSize({ width: 390, height: 800 }); await wait(300);

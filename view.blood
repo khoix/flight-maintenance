@@ -8,6 +8,8 @@ pub enum Panel { Closed, Jet { tail: u64 }, Crew { job: u64 }, Radio, People, Me
 pub enum Act {
     Nothing,
     Continue,
+    Resume,
+    Restart,
     Begin { days: i64 },
     Show { panel: Panel },
     Close,
@@ -62,6 +64,9 @@ pub struct View {
     pub quiet: u64 = 0
     pub speed: i64 = 1
     pub title: bool = true
+    /// A saved month is waiting on the main menu, and the length picked to replace it.
+    pub resume: bool = false
+    pub wanted: i64 = 10
     pub panel: Panel = .Closed
     pub back: Panel = .Closed
     pub score: bool = false
@@ -109,10 +114,9 @@ pub fn Game.start(seed: u64, save: str) -> Game {
     let v = View.new()
     let world = match move World.load(save) {
         .Some(old) => {
-            v.title = false
             v.chosen_day = old.next_day()
             v.speed = if old.stage == Stage.Shift { 0 } else { 1 }
-            v.tell(if old.stage == Stage.Shift { "Welcome back. The clock is stopped" } else { "Welcome back" }, .Plain, .Closed)
+            v.resume = true
             old
         }
         .None => World.fresh(seed, 10),
@@ -339,7 +343,12 @@ pub fn Game.key(mut g: Game, code: u32) {
         g.act(.Continue)
         return
     }
-    if g.view.title { return }
+    if g.view.title {
+        // Enter resumes a saved month, and Escape backs out of replacing it.
+        if code == 11 { g.act(.Close) }
+        if code == 13 && g.view.panel == Panel.Closed { g.act(.Resume) }
+        return
+    }
     let shift = g.world.stage == Stage.Shift
     match code {
         3 => { g.wheel(-60.0) }
@@ -353,6 +362,8 @@ pub fn Game.key(mut g: Game, code: u32) {
     }
 }
 
+priv fn Game.new_seed(g: Game) -> u64 { std.rand.splitmix_word(g.world.seed, g.world.rolls + (g.view.clock * 1000.0).to_u64()) % (1 << 48) }
+
 /// The schedule changed, so jets that are not flying may need something else.
 priv fn Game.after_booking(mut g: Game) {
     if g.world.stage == Stage.Shift { for t in 0..FLEET { g.world.refresh(t) } }
@@ -364,7 +375,29 @@ pub fn Game.act(mut g: Game, act: Act) {
     match act {
         .Nothing => { return }
         .Continue => { g.view.splash = false }
+        .Resume => {
+            if !g.view.title || !g.view.resume { return }
+            g.view.resume = false
+            g.view.title = false
+            g.show(.Closed)
+            g.view.tell(if g.world.stage == Stage.Shift && g.view.speed == 0 { "Welcome back. The clock is stopped" } else { "Welcome back" }, .Plain, .Closed)
+        }
+        .Restart => {
+            if !g.view.title { return }
+            g.view.resume = false
+            g.world = World.fresh(g.new_seed(), g.view.wanted)
+            g.show(.Closed)
+            g.act(.Begin(g.view.wanted))
+            return
+        }
         .Begin(days) => {
+            if g.view.title && g.view.resume {
+                // A saved month would be lost, so ask first.
+                g.view.wanted = days
+                g.show(.ConfirmNew)
+                g.view.sounds.push(sound)
+                return
+            }
             if days != g.world.days || g.world.stage != Stage.Plan { g.world = World.fresh(g.world.seed, days) }
             g.view.splash = false
             g.view.title = false
@@ -498,9 +531,9 @@ pub fn Game.act(mut g: Game, act: Act) {
             sound = if g.world.stage == Stage.Report && g.world.month.flown >= g.world.contract { 10 } else { 13 }
         }
         .NewMonth => {
-            let seed = std.rand.splitmix_word(g.world.seed, g.world.rolls + (g.view.clock * 1000.0).to_u64()) % (1 << 48)
-            g.world = World.fresh(seed, g.world.days)
+            g.world = World.fresh(g.new_seed(), g.world.days)
             g.view.title = true
+            g.view.resume = false
             g.view.notes.clear()
             g.show(.Closed)
         }

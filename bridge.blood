@@ -63,7 +63,7 @@ pub fn ps_input(h: u64, kind: u32, x: f64, y: f64, by: f64) {
 @export("ps_save")
 pub fn ps_save(h: u64, mut out: [u8]) -> u32 {
     let g = std.hot.box_take<Game>(h)
-    let text = if g.view.title { "" } else { g.world.save() }
+    let text = if g.view.title && !g.view.resume { "" } else { g.world.save() }
     let bytes = std.bytes.of_str(text)
     if bytes.len() <= out.len() { for i in 0..bytes.len() { out[i] = bytes[i] } }
     std.hot.box_put(h, move g)
