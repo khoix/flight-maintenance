@@ -16,6 +16,13 @@ pub fn World.sound(w: World) -> bool {
     if w.days < 1 || w.days > 31 || w.day < 1 || w.day > w.days || w.plan.len() != w.days.to_u64() { return false }
     if !(w.clock >= 0.0 && w.clock < 1440.0) { return false }
     for d in w.dues { if d.tail >= FLEET || d.left < 0 || d.start < 0 { return false } }
+    for b in w.books {
+        if b.tail >= FLEET || b.day < 1 || b.day > w.days || b.go < 0 || b.go > 3 || b.spot < 0 { return false }
+        // One tail to a slot, and one slot to a tail in each go.
+        let same: i64 = 0
+        for o in w.books { if o.day == b.day && ((o.go == b.go && o.spot == b.spot) || (o.tail == b.tail && (o.go == b.go || o.go == 0 || b.go == 0))) { same += 1 } }
+        if same != 1 { return false }
+    }
     for l in w.lines {
         if l.tail >= FLEET.to_i64() || l.tail < -1 { return false }
         // One jet cannot be promised to two lines of the same go.

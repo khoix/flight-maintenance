@@ -29,3 +29,6 @@ document before relying on any of it.
 - FSE leaves out weather and aircrew cancellations. The 80% goal for it, and the other goals, are game targets.
 - Certifications are three flags: Red X, engine run and load crew chief.
 - Skipping a step is offered so that it can go wrong. By the book is always the right answer.
+- A line that misses its window once the launch has started is a ground abort. An MND means there was no good jet
+  for the line. This follows player feedback, not a publication, and both count against FSE.
+- Night shift reconfigures at most three jets. Each delayed discrepancy adds 3 points to a jet's chance of landing Code 3.

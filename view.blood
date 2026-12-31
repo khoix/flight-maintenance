@@ -2,7 +2,7 @@
 namespace prosuper
 
 @derive(Copy, Eq)
-pub enum Panel { Closed, Jet { tail: u64 }, Crew { job: u64 }, Radio, People, Menu, Help, Rules, Swap { line: u64 }, ConfirmNew }
+pub enum Panel { Closed, Jet { tail: u64 }, Crew { job: u64 }, Radio, People, Menu, Help, Rules, Swap { line: u64 }, ConfirmNew, Week, Duty { day: i64, tail: u64 } }
 
 @derive(Copy, Eq)
 pub enum Act {
@@ -28,6 +28,11 @@ pub enum Act {
     Day { day: i64 },
     Adjust { what: u64, by: i64 },
     Slide { due: u64, by: i64 },
+    Assign { day: i64, go: i64, spot: i64, tail: u64 },
+    Unbook { day: i64, go: i64, spot: i64 },
+    FillTails,
+    Goal { tail: u64, fit: Option<Fit> },
+    Pull { due: u64 },
     Draft,
     Publish,
     Replan,
@@ -194,7 +199,7 @@ pub fn Game.react(mut g: Game, ev: Vec<Event>) {
             }
             .Lost(id) => {
                 let why = match g.world.line_index(id) {
-                    .Some(i) => match g.world.lines[i].fate { .Weather => "cancelled for weather", .Ops => "cancelled by operations", _ => "is a maintenance non-delivery" },
+                    .Some(i) => match g.world.lines[i].fate { .Weather => "cancelled for weather", .Ops => "cancelled by operations", .Abort => "missed its window. Ground abort", _ => "is a maintenance non-delivery" },
                     .None => "is lost",
                 }
                 g.view.tell("${g.line_name(id)} $why", .Bad, .Closed)
@@ -360,6 +365,11 @@ pub fn Game.key(mut g: Game, code: u32) {
     }
 }
 
+/// The schedule changed, so jets that are not flying may need something else.
+priv fn Game.after_booking(mut g: Game) {
+    if g.world.stage == Stage.Shift { for t in 0..FLEET { g.world.refresh(t) } }
+}
+
 pub fn Game.act(mut g: Game, act: Act) {
     let ev: Vec<Event> = []
     let sound: u64 = 1
@@ -373,6 +383,11 @@ pub fn Game.act(mut g: Game, act: Act) {
         }
         .Show(p) => {
             if g.view.panel == p { g.show(.Closed) } else {
+                if p is .Duty { day, tail: _ } {
+                    g.view.back = if g.view.panel is .Duty { day: _, tail: _ } { g.view.back } else { g.view.panel }
+                    g.view.chosen_day = day
+                }
+                if p == Panel.Week { g.view.chosen_day = std.num.min(g.world.next_day(), g.world.days) }
                 if p is .Crew(id) {
                     g.view.back = g.view.panel
                     g.view.picked = match g.world.job_index(id) { .Some(i) => g.world.best_crew(g.world.jobs[i]), .None => [] }
@@ -380,7 +395,7 @@ pub fn Game.act(mut g: Game, act: Act) {
                 g.show(p)
             }
         }
-        .Close => { g.show(match g.view.panel { .Crew(_) => g.view.back, .Rules => Panel.Help, _ => Panel.Closed }) }
+        .Close => { g.show(match g.view.panel { .Crew(_) | .Duty { day: _, tail: _ } => g.view.back, .Rules => Panel.Help, _ => Panel.Closed }) }
         .Pick(t) => { g.show(if g.view.panel == Panel.Jet(t) { Panel.Closed } else { Panel.Jet(t) }) }
         .Send(id) => {
             if g.world.job_index(id) is .Some(i) {
@@ -445,6 +460,19 @@ pub fn Game.act(mut g: Game, act: Act) {
         .Day(d) => { g.view.chosen_day = d }
         .Adjust { what, by } => { g.world.adjust(g.view.chosen_day, what, by) }
         .Slide { due, by } => { g.world.slide(due, by) }
+        .Assign { day, go, spot, tail } => { if !g.world.book(day, go, spot, tail) { sound = 14 } else { g.after_booking() } }
+        .Unbook { day, go, spot } => {
+            g.world.clear_slot(day, go, spot)
+            g.after_booking()
+        }
+        .FillTails => { g.world.fill_books() }
+        .Goal { tail, fit } => { g.world.set_goal(tail, fit) }
+        .Pull(id) => {
+            if g.world.pull(id) { sound = 2 } else {
+                sound = 14
+                g.view.tell(g.world.pull_why(id) ?? "Not today", .Bad, .Closed)
+            }
+        }
         .Draft => { g.world.draft() }
         .Publish => {
             g.world.open_day()

@@ -14,17 +14,21 @@ nothing to install. It loads two fonts from Google Fonts and nothing else.
 
 1. **Plan the month.** Choose 1, 2 or 4 weeks (42, 84 or 168 sorties). The game works out how many lines to
    schedule from the contract and attrition. Set the turn pattern, spares and scheduled maintenance for each
-   day, or tap **Draft it for me**.
-2. **Brief the day.** Check the weather, the overnight notes and which jet has which line.
+   day, put tails on lines and spares in the weekly grid, or tap **Draft it for me**.
+2. **Brief the day.** Check the weather, the overnight notes and which jet has which line. If a scheduled jet is
+   down, the game suggests a replacement and you choose.
 3. **Run the shift.** Tap a jet and send crews to its jobs: preflight, LOX and fluids, fuel, load, JOAP, ER,
    launch, recovery, repairs and scheduled maintenance. Tap a job to pick the crew yourself by AFSC, skill
    level, experience, certifications and fatigue. Up to three expediters can run the standard jobs for you.
 4. **Answer the radio.** Crews call for more hands, gear, a Red X inspector, an engine run or parts. They, and
    their gear, stay tied up until you answer.
-5. **Turn it over.** Tell night shift which jets to fix first.
+5. **Work ahead.** Jets that are not flying can be reconfigured for a later day, have delayed discrepancies fixed,
+   or do scheduled maintenance early. The weekly schedule is in the menu during the shift.
+6. **Turn it over.** Tell night shift which jets to fix first.
 
 Watch for Code 3 breaks, in-flight emergencies, Red Balls, lost tools, broken carts, appointments and
 lightning within 5. A takeoff more than 14 minutes late counts against you, and at 30 minutes the line is lost.
+If the launch had started it is a ground abort, otherwise it is an MND. Both count against FSE.
 
 Every kind of work is an instrument in the music. When a crew stops, its part goes quiet. The **Score** view
 shows the day as sheet music, with a stave for each jet and a flag for each takeoff.
@@ -66,8 +70,9 @@ Change the `.blood` files or `web/page.html`, then rebuild. Do not edit `index.h
 | --- | --- |
 | `model.blood` | Jets, people, gear, jobs, and which jobs may overlap |
 | `plan.blood` | The month: attrition, turn patterns, scheduled maintenance |
+| `week.blood`, `week_view.blood` | The weekly schedule by tail, setting jets up for later days, pulling maintenance forward |
 | `day.blood` | The shift: crews, radio calls, launches, landings, breaks, nights |
 | `save.blood` | Saving, and the checks a save must pass |
 | `scene.blood`, `hud.blood`, `view.blood`, `pen.blood` | Flightline, panels, input and music, drawing commands |
 | `bridge.blood`, `web/page.html` | The browser side: painting, sound synthesis and storage |
-| `rules_tests.blood`, `view_tests.blood`, `bot_tests.blood` | Tests |
+| `rules_tests.blood`, `week_tests.blood`, `view_tests.blood`, `bot_tests.blood` | Tests |

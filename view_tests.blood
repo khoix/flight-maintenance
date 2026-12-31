@@ -35,7 +35,7 @@ test "every screen and panel stays on the screen" {
         fits(g)
         g.act(.StartShift)
         let ids = [j.id for j in g.world.jobs if j.work == Work.Preflight]
-        for panel in [Panel.Closed, .Jet(0), .Crew(ids[0]), .Radio, .People, .Menu, .Help, .Rules, .Swap(g.world.lines[0].id), .ConfirmNew] {
+        for panel in [Panel.Closed, .Jet(0), .Crew(ids[0]), .Radio, .People, .Menu, .Help, .Rules, .Swap(g.world.lines[0].id), .ConfirmNew, .Week, .Duty { day: 2, tail: 3 }] {
             g.view.panel = panel
             g.view.speed = 0
             for _ in 0..3 { g.frame(0.016) }
@@ -76,6 +76,33 @@ test "playing by taps alone gets a jet its crew" {
     let busy: i64 = 0
     for p in g.world.people { if p.job != 0 { busy += 1 } }
     assert busy >= 1
+}
+
+test "tails can be scheduled by taps, before and during the shift" {
+    let g = at_work(6)
+    for day in [2i64, 7] {
+        let .Some(old) = g.world.booked(day, 1, 0) else { assert false
+            return }
+        let t = (old + 1) % FLEET
+        if g.world.docked(t, day) { continue }
+        g.act(.Show(Panel.Week))
+        g.act(.Show(Panel.Duty { day, tail: t }))
+        for _ in 0..3 { g.frame(0.016) }
+        let done = false
+        for h in g.hits.clone() {
+            if !done && h.act is .Assign { day: d, go, spot, tail } && go == 1 && spot == 0 && d == day && tail == t {
+                g.press(h.x + 5.0, h.y + 5.0)
+                g.release(h.x + 5.0, h.y + 5.0)
+                done = true
+            }
+        }
+        assert done
+        assert g.world.booked(day, 1, 0) is .Some(x) && x == t
+        g.act(.Close)
+        assert g.view.panel == Panel.Week
+        g.act(.Close)
+    }
+    assert g.world.sound()
 }
 
 test "a broken save starts a new month" {
