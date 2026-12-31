@@ -40,7 +40,7 @@ claude-share{position:fixed;bottom:12px;left:12px;--claude-color:#fbf5e6;--claud
 </style>
 </head>
 <body>
-<canvas id="view" tabindex="0" role="application" aria-label="Pro Super. Press Enter to begin. Keys: Space changes speed, S shows the score, C opens the radio, R shows people and gear, arrows scroll, Escape closes."></canvas>
+<canvas id="view" tabindex="0" role="application" aria-label="Pro Super. Press Enter to begin. Keys: Space starts and stops the clock, or runs it fast if held, S shows the score, C opens the radio, R shows people and gear, arrows scroll, Escape closes."></canvas>
 <claude-share></claude-share>
 <div id="say" aria-live="polite"></div>
 <p id="fail" hidden>Pro Super could not start in this browser. It needs WebAssembly with SIMD, which recent browsers have.</p>
@@ -306,7 +306,10 @@ const KEYS = { ArrowUp: 3, ArrowDown: 4, r: 8, c: 9, ' ': 10, Escape: 11, s: 12,
 addEventListener('keydown', e => {
   const code = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if (!code || e.ctrlKey || e.metaKey || e.altKey) return;
-  e.preventDefault(); wake(); send(5, 0, 0, code);
+  e.preventDefault(); wake();
+  // A held key repeats: that scrolls with the arrows, means fast for Space, and nothing for the rest.
+  if (e.repeat && e.key !== ' ' && !e.key.startsWith('Arrow')) return;
+  send(5, 0, 0, e.repeat && e.key === ' ' ? 14 : code);
 });
 addEventListener('resize', resize);
 addEventListener('pagehide', store);

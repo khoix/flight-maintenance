@@ -30,7 +30,8 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   assert(w.people.filter(q => q.job).length >= 3, 'crews are out');
 
   // Run fast until a jet flies or a line is lost, answering nothing: time passes and nothing breaks.
-  await p.keyboard.press('Space'); await wait(6000); await shot('busy');
+  await p.mouse.move(273, 764); await p.mouse.down(); await wait(700); await p.mouse.up();  // Hold for fast
+  await wait(5300); await shot('busy');
   const later = await world(); assert(later.clock > w.clock + 10, 'the clock runs');
   await p.keyboard.press('s'); await wait(300); await shot('score'); await p.keyboard.press('s');
 

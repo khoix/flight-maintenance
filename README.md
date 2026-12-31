@@ -36,11 +36,11 @@ people are up, or the clock is stopped. The clock stops while the menu is up. Th
 volume and a mute for master, music and effects, remembered on the device. The **Score** view
 shows the day as sheet music, with a stave for each jet and a flag for each takeoff.
 
-Hold the speed button to stop the clock at once.
+Tap the speed button to start or stop the clock. Hold it to run fast.
 
 | Key | Does |
 | --- | --- |
-| Space | Changes speed: normal, fast, stopped |
+| Space | Starts or stops the clock. Hold for fast |
 | S | Shows the score |
 | C | Opens the radio |
 | R | Shows people and gear |

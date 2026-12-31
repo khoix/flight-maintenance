@@ -26,6 +26,7 @@ pub enum Act {
     Flow { tail: u64 },
     SwapTo { line: u64, tail: u64 },
     Speed,
+    Fast,
     Level { channel: u64 },
     Mute { channel: u64 },
     Score,
@@ -332,15 +333,14 @@ pub fn Game.press(mut g: Game, x: f64, y: f64) {
     g.view.at_y = y
     g.grab(x, y)
 }
-/// Holding the speed button stops the clock without stepping through the speeds.
+/// Holding the speed button runs the clock fast.
 priv fn Game.hold(mut g: Game, dt: f64) {
     if !g.view.down || g.view.moved || g.view.used { return }
     g.view.held += dt
     if g.view.held < 0.45 { return }
     if g.hit_at(g.view.from_x, g.view.from_y) is .Some(act) { if act == Act.Speed {
         g.view.used = true
-        g.view.speed = 0
-        g.view.sounds.push(1)
+        g.act(.Fast)
     } }
 }
 pub fn Game.drag(mut g: Game, x: f64, y: f64) {
@@ -391,6 +391,7 @@ pub fn Game.key(mut g: Game, code: u32) {
         10 => { if shift { g.act(.Speed) } }
         11 => { g.act(.Close) }
         12 => { if shift { g.act(.Score) } }
+        14 => { if shift && g.view.speed != 2 { g.act(.Fast) } }
         _ => {}
     }
 }
@@ -515,7 +516,11 @@ pub fn Game.act(mut g: Game, act: Act) {
             if g.view.in_menu() {
                 g.show(.Closed)
                 g.view.speed = std.num.max(g.view.speed, 1)
-            } else { g.view.speed = match g.view.speed { 0 => 1, 1 => 2, _ => 0 } }
+            } else { g.view.speed = if g.view.speed == 0 { 1 } else { 0 } }
+        }
+        .Fast => {
+            if g.view.in_menu() { g.show(.Closed) }
+            g.view.speed = 2
         }
         .Level(_) => { return }
         .Mute(i) => { g.view.mix.toggle(i) }

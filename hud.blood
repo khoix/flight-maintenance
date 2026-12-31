@@ -1044,8 +1044,8 @@ priv fn Game.panel_help(mut g: Game, x: f64, y: f64, w: f64, h: f64) {
         ("Make the Time", "Aircrew show 50 minutes before takeoff. More than 14 minutes late counts against you, and at 30 minutes the line is lost."),
         ("Turn Them", "After landing, recover the jet, get the oil sample to the lab within 75 minutes, inspect, service, fuel and sign again."),
         ("Sound", "The menu has a volume and a mute for everything, the music and the effects."),
-        ("Speed", "Tap the speed button to go from normal to fast to stopped. Hold it to stop at once."),
-        ("Keys", "Space changes speed, S shows the score, C opens the radio, R the people, Escape closes."),
+        ("Speed", "Tap the speed button to start or stop the clock. Hold it to run fast, then tap to stop."),
+        ("Keys", "Space starts and stops the clock, or runs it fast if held. S shows the score, C opens the radio, R the people, Escape closes."),
     ])
 }
 
