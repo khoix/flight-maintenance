@@ -118,31 +118,31 @@ priv fn heard(mut g: Game) -> (f64, f64) {
 test "the shift has its own music, menus turn it down, and the sound setting stops it" {
     let g = Game.start(5, "")
     g.resize(390.0, 800.0)
-    assert heard(mut g) == (2.0, 1.0)
+    assert heard(mut g) == (1.0, 1.0)
     g.act(.Continue)
-    assert heard(mut g) == (2.0, 1.0)
+    assert heard(mut g) == (1.0, 1.0)
     g.act(.Begin(10))
     g.act(.Draft)
     g.act(.Publish)
-    assert heard(mut g) == (2.0, 1.0)
-    g.act(.StartShift)
     assert heard(mut g) == (1.0, 1.0)
+    g.act(.StartShift)
+    assert heard(mut g) == (2.0, 1.0)
     for p in [Panel.Menu, .Help, .Rules, .ConfirmNew, .Week, .Duty { day: 2, tail: 3 }, .Radio, .People] {
         g.view.panel = p
-        assert heard(mut g) == (1.0, 0.25)
+        assert heard(mut g) == (2.0, 0.25)
     }
     for p in [Panel.Jet(0), .Closed] {
         g.view.panel = p
-        assert heard(mut g) == (1.0, 1.0)
+        assert heard(mut g) == (2.0, 1.0)
     }
     g.act(.Score)
-    assert heard(mut g) == (1.0, 0.25)
+    assert heard(mut g) == (2.0, 0.25)
     g.act(.Score)
     g.view.speed = 0
-    assert heard(mut g) == (1.0, 0.25)
+    assert heard(mut g) == (2.0, 0.25)
     g.view.speed = 1
     g.act(.Mute(0))
-    assert heard(mut g) == (1.0, 0.0)
+    assert heard(mut g) == (2.0, 0.0)
 }
 
 test "the clock stops while the menu is up and carries on at the same speed" {

@@ -153,7 +153,7 @@ function play(id) {
 }
 // The background music. Each file is one loop with half a second of itself on both ends, so the join never lands on
 // the silence that MP3 adds. It skips the compressor, which would undo a change of volume.
-const TRACKS = { 1: ['music/shift.mp3', 56.824], 2: ['music/calm.mp3', 59.382] }, MUSIC_LOUD = .45;
+const TRACKS = { 1: ['music/fast.mp3', 56.824], 2: ['music/slow.mp3', 59.382] }, MUSIC_LOUD = .45;
 let playing = 0, level = 1, band = null, retry = 0, tune = { track: 0 };
 const files = {};
 // Fetching starts as soon as the page opens. A failed one is forgotten, so it can be tried again.

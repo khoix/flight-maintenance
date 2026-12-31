@@ -21,9 +21,9 @@ const server = http.createServer((q, r) => { if (hold && q.url.endsWith('.mp3'))
   await tap(195, 400); await p.waitForTimeout(300); assert.equal((await now()).count, 1, 'the first tap starts it at once');
   assert.equal(await p.evaluate(() => { dispatchEvent(new Event('pagehide')); return localStorage['pro-super-save-1']; }), '', 'no month is saved before one is chosen');
   await tap(75, 507); await p.waitForTimeout(2500);
-  let m = await now(); assert(Math.abs(m.length - 59.382) < .001, 'calm music while planning'); assert(Math.abs(m.gain - .45) < .02, 'full volume: ' + m.gain);
+  let m = await now(); assert(Math.abs(m.length - 56.824) < .001, 'the fast track while planning'); assert(Math.abs(m.gain - .45) < .02, 'full volume: ' + m.gain);
   await tap(85, 764); await tap(290, 764); await tap(290, 764); await p.waitForTimeout(3000);
-  m = await now(); assert.equal(m.count, 2); assert(Math.abs(m.length - 56.824) < .001, 'the shift track'); assert(Math.abs(m.gain - .45) < .02);
+  m = await now(); assert.equal(m.count, 2); assert(Math.abs(m.length - 59.382) < .001, 'the slow track for the shift'); assert(Math.abs(m.gain - .45) < .02);
   await tap(351, 764); await p.waitForTimeout(1200); m = await now(); assert(Math.abs(m.gain - .1125) < .01, '25% under the menu: ' + m.gain);
   await p.keyboard.press('Escape'); await p.waitForTimeout(1200); m = await now(); assert(Math.abs(m.gain - .45) < .02, 'back up again: ' + m.gain);
   for (const key of ['c', 'r', 's']) {  // Radio, people, score

@@ -38,7 +38,7 @@ const size = f => { const b = fs.readFileSync(path.join(root, f)); return b.read
   const books = await p.evaluate(() => { dispatchEvent(new Event('pagehide')); return JSON.parse(localStorage['pro-super-save-1']).books.length; });
   assert(books > 0, 'plays offline');
   assert(await p.evaluate(async () => (await document.fonts.load('700 16px Barlow')).length && (await document.fonts.load('400 16px "Black Ops One"')).length), 'fonts offline');
-  for (const f of ['music/shift.mp3', 'music/calm.mp3']) assert(await p.evaluate(async f => (await (await fetch(f)).arrayBuffer()).byteLength > 1e6, f), 'music offline');
+  for (const f of ['music/fast.mp3', 'music/slow.mp3']) assert(await p.evaluate(async f => (await (await fetch(f)).arrayBuffer()).byteLength > 1e6, f), 'music offline');
   assert.deepEqual(errors, []);
   if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, 'offline.png') });
   console.log('ok: installs, updates and plays offline');
