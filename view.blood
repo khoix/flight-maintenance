@@ -78,6 +78,9 @@ pub struct View {
     pub lift: f64 = 0.0
     pub down: bool = false
     pub moved: bool = false
+    /// How long the finger has been down, and whether that hold has already done something.
+    pub held: f64 = 0.0
+    pub used: bool = false
     pub from_x: f64 = 0.0
     pub from_y: f64 = 0.0
     pub at_y: f64 = 0.0
@@ -133,6 +136,7 @@ pub fn Game.resize(mut g: Game, w: f64, h: f64) {
 pub fn Game.frame(mut g: Game, dt: f64) {
     let real = std.f64.clamp(dt, 0.0, 0.1)
     g.view.clock += real
+    g.hold(real)
     if g.view.splash {
         g.paint()
         return
@@ -318,9 +322,22 @@ priv fn Game.hit_at(g: Game, x: f64, y: f64) -> Option<Act> {
 pub fn Game.press(mut g: Game, x: f64, y: f64) {
     g.view.down = true
     g.view.moved = false
+    g.view.held = 0.0
+    g.view.used = false
     g.view.from_x = x
     g.view.from_y = y
     g.view.at_y = y
+}
+/// Holding the speed button stops the clock without stepping through the speeds.
+priv fn Game.hold(mut g: Game, dt: f64) {
+    if !g.view.down || g.view.moved || g.view.used { return }
+    g.view.held += dt
+    if g.view.held < 0.45 { return }
+    if g.hit_at(g.view.from_x, g.view.from_y) is .Some(act) { if act == Act.Speed {
+        g.view.used = true
+        g.view.speed = 0
+        g.view.sounds.push(1)
+    } }
 }
 pub fn Game.drag(mut g: Game, x: f64, y: f64) {
     if !g.view.down { return }
@@ -332,7 +349,7 @@ pub fn Game.cancel(mut g: Game) { g.view.down = false }
 pub fn Game.release(mut g: Game, x: f64, y: f64) {
     if !g.view.down { return }
     g.view.down = false
-    if g.view.moved { return }
+    if g.view.moved || g.view.used { return }
     if g.hit_at(x, y) is .Some(act) { g.act(act) }
 }
 pub fn Game.wheel(mut g: Game, by: f64) { g.view.scroll = std.f64.clamp(g.view.scroll + by, 0.0, std.f64.max(g.view.scroll_max, 0.0)) }

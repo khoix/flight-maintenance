@@ -35,6 +35,8 @@ The shift and the planning screens each have their own music, which drops to 25%
 people are up, or the clock is stopped. The clock stops while the menu is up. The **Score** view
 shows the day as sheet music, with a stave for each jet and a flag for each takeoff.
 
+Hold the speed button to stop the clock at once.
+
 | Key | Does |
 | --- | --- |
 | Space | Changes speed: normal, fast, stopped |
