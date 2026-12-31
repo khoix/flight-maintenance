@@ -31,7 +31,7 @@ Watch for Code 3 breaks, in-flight emergencies, Red Balls, lost tools, broken ca
 lightning within 5. A takeoff more than 14 minutes late counts against you, and at 30 minutes the line is lost.
 If the launch had started it is a ground abort, otherwise it is an MND. Both count against FSE.
 
-The shift and the planning screens each have their own music, which drops to 40% while the menu, schedule, score, radio or
+The shift and the planning screens each have their own music, which drops to 25% while the menu, schedule, score, radio or
 people are up, or the clock is stopped. The clock stops while the menu is up. The **Score** view
 shows the day as sheet music, with a stave for each jet and a flag for each takeoff.
 

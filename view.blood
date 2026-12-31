@@ -284,7 +284,7 @@ pub fn Game.calls(g: Game) -> Vec<Job> {
 // ── Music ───────────────────────────────────────────────────────────────────────────────────────
 
 /// The music drops to this share of its volume while you read something or the clock is stopped.
-pub const TURNED_DOWN: f64 = 0.4
+pub const TURNED_DOWN: f64 = 0.25
 
 /// Which track to play and how loud: 1 is the shift, 2 is everything else and 0 is silence.
 pub fn Game.music(g: Game) -> (u64, f64) {

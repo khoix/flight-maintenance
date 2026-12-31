@@ -124,17 +124,17 @@ test "the shift has its own music, menus turn it down, and the sound setting sto
     assert heard(mut g) == (1.0, 1.0)
     for p in [Panel.Menu, .Help, .Rules, .ConfirmNew, .Week, .Duty { day: 2, tail: 3 }, .Radio, .People] {
         g.view.panel = p
-        assert heard(mut g) == (1.0, 0.4)
+        assert heard(mut g) == (1.0, 0.25)
     }
     for p in [Panel.Jet(0), .Closed] {
         g.view.panel = p
         assert heard(mut g) == (1.0, 1.0)
     }
     g.act(.Score)
-    assert heard(mut g) == (1.0, 0.4)
+    assert heard(mut g) == (1.0, 0.25)
     g.act(.Score)
     g.view.speed = 0
-    assert heard(mut g) == (1.0, 0.4)
+    assert heard(mut g) == (1.0, 0.25)
     g.view.speed = 1
     g.act(.Sound)
     assert heard(mut g) == (0.0, 0.0)
