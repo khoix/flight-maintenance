@@ -82,9 +82,9 @@ test "the sound panel plays at true volume, stops the clock and closes in one ta
     let at = g.world.clock
     for _ in 0..10 { g.frame(0.1) }
     assert g.world.clock == at
-    assert g.music() == (1, 1.0)
+    assert g.music() == (2, 1.0)
     g.act(.Mute(1))
-    assert g.music() == (1, 0.0)
+    assert g.music() == (2, 0.0)
     g.act(.Close)
     assert g.view.panel == Panel.Closed
 }

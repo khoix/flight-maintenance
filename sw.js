@@ -1,8 +1,8 @@
 // Keeps a copy of the game so it opens without a connection. Online, the newest version always wins.
-const CACHE = 'pro-super-v2';
+const CACHE = 'pro-super-v3';
 const FILES = ['./', 'manifest.webmanifest', 'icons/favicon.png', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'fonts/barlow-latin-500-normal.woff2', 'fonts/barlow-latin-700-normal.woff2', 'fonts/black-ops-one-latin-400-normal.woff2'];
-const MUSIC = ['music/shift.mp3', 'music/calm.mp3'];
+const MUSIC = ['music/fast.mp3', 'music/slow.mp3'];
 const PAGE = new URL('./', self.registration.scope).href;
 
 self.addEventListener('install', e => e.waitUntil((async () => {

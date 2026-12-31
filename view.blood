@@ -305,13 +305,13 @@ pub fn Game.calls(g: Game) -> Vec<Job> {
 /// The music drops to this share of its volume while you read something or the clock is stopped.
 pub const TURNED_DOWN: f64 = 0.25
 
-/// Which track to play and how loud: 1 is the shift, 2 is everything else and 0 is silence.
+/// Which track to play and how loud: 1 is the fast one, 2 is the slow one for the shift and 0 is silence.
 pub fn Game.music(g: Game) -> (u64, f64) {
     let shift = g.world.stage == Stage.Shift && !g.view.title
     let low = g.view.in_menu() || g.view.panel == Panel.Radio || g.view.panel == Panel.People || (shift && (g.view.score || g.view.speed == 0))
     // While you set the volume you hear it as it will be.
     let share = if low && g.view.panel != Panel.Sound { TURNED_DOWN } else { 1.0 }
-    (if shift { 1 } else { 2 }, share * g.view.mix.music())
+    (if shift { 2 } else { 1 }, share * g.view.mix.music())
 }
 
 // ── Input ───────────────────────────────────────────────────────────────────────────────────────
