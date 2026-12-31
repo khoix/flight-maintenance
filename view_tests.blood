@@ -122,16 +122,51 @@ test "the shift has its own music, menus turn it down, and the sound setting sto
     assert heard(mut g) == (2.0, 1.0)
     g.act(.StartShift)
     assert heard(mut g) == (1.0, 1.0)
-    for p in [Panel.Menu, .Help, .Rules, .ConfirmNew, .Week, .Duty { day: 2, tail: 3 }] {
+    for p in [Panel.Menu, .Help, .Rules, .ConfirmNew, .Week, .Duty { day: 2, tail: 3 }, .Radio, .People] {
         g.view.panel = p
         assert heard(mut g) == (1.0, 0.4)
     }
-    for p in [Panel.Jet(0), .Radio, .Closed] {
+    for p in [Panel.Jet(0), .Closed] {
         g.view.panel = p
         assert heard(mut g) == (1.0, 1.0)
     }
+    g.act(.Score)
+    assert heard(mut g) == (1.0, 0.4)
+    g.act(.Score)
+    g.view.speed = 0
+    assert heard(mut g) == (1.0, 0.4)
+    g.view.speed = 1
     g.act(.Sound)
     assert heard(mut g) == (0.0, 0.0)
+}
+
+test "the clock stops while the menu is up and carries on at the same speed" {
+    let g = at_work(5)
+    g.act(.Speed)
+    assert g.view.speed == 2
+    for p in [Panel.Menu, .Help, .Rules, .ConfirmNew, .Week, .Duty { day: 2, tail: 3 }] {
+        g.view.panel = p
+        let at = g.world.clock
+        for _ in 0..10 { g.frame(0.1) }
+        assert g.world.clock == at
+    }
+    g.view.panel = .Menu
+    g.act(.Close)
+    let at = g.world.clock
+    g.frame(0.1)
+    assert g.world.clock > at
+    assert g.view.speed == 2
+    // The speed button reads Stopped under the menu, so pressing it starts the clock.
+    g.view.panel = .Menu
+    g.act(.Speed)
+    assert g.view.panel == Panel.Closed
+    assert g.view.speed == 2
+    for p in [Panel.Radio, .People, .Jet(0)] {
+        g.view.panel = p
+        let from = g.world.clock
+        g.frame(0.1)
+        assert g.world.clock > from
+    }
 }
 
 test "one tap closes the rules" {
