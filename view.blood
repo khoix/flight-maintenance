@@ -395,7 +395,7 @@ pub fn Game.act(mut g: Game, act: Act) {
                 g.show(p)
             }
         }
-        .Close => { g.show(match g.view.panel { .Crew(_) | .Duty { day: _, tail: _ } => g.view.back, .Rules => Panel.Help, _ => Panel.Closed }) }
+        .Close => { g.show(match g.view.panel { .Crew(_) | .Duty { day: _, tail: _ } => g.view.back, _ => Panel.Closed }) }
         .Pick(t) => { g.show(if g.view.panel == Panel.Jet(t) { Panel.Closed } else { Panel.Jet(t) }) }
         .Send(id) => {
             if g.world.job_index(id) is .Some(i) {

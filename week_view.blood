@@ -6,7 +6,7 @@ const HEAD: f64 = 34.0
 pub const GRID_TALL: f64 = HEAD + 12.0 * ROW + 26.0
 
 priv fn fit_ink(f: Fit) -> u32 { match f { .Ground => 0x3f6b3fff, .Air => 0x1c6797ff, .Clean => 0x5a5a50ff } }
-pub fn go_name(go: i64) -> str { match go { 0 => "Spare", 1 => "First go", 2 => "Second go", _ => "Third go" } }
+pub fn go_name(go: i64) -> str { match go { 0 => "Spare", 1 => "First Go", 2 => "Second Go", _ => "Third Go" } }
 
 /// Jets down the side, the week's five days across. Tap a square to schedule that jet that day.
 pub fn Game.paint_week(mut g: Game, x: f64, y: f64, w: f64, day: i64) {
@@ -21,7 +21,7 @@ pub fn Game.paint_week(mut g: Game, x: f64, y: f64, w: f64, day: i64) {
         let past = d < g.world.next_day()
         let open = if past { 0 } else { g.world.open_slots(d) }
         g.pen.say("Day $d", cx + cw * 0.5, y + 13.0, 14.0, .Bold, .Centre, cw - 2.0, if past { DIM } else { INK })
-        g.pen.say(if past { "Flown" } else if d == g.world.day && g.world.stage == Stage.Shift { "Today" } else if open > 0 { "$open open" } else { p.pattern() }, cx + cw * 0.5, y + 28.0, 13.0, .Body, .Centre, cw - 2.0, if open > 0 { REDX } else { DIM })
+        g.pen.say(if past { "Flown" } else if d == g.world.day && g.world.stage == Stage.Shift { "Today" } else if open > 0 { "$open Open" } else { p.pattern() }, cx + cw * 0.5, y + 28.0, 13.0, .Body, .Centre, cw - 2.0, if open > 0 { REDX } else { DIM })
     }
     for t in 0..FLEET {
         let ry = y + HEAD + t.to_f64() * ROW
@@ -52,10 +52,10 @@ pub fn Game.panel_week(mut g: Game, x: f64, y: f64, w: f64, h: f64) {
     let day = std.num.clamp(g.view.chosen_day, 1, g.world.days)
     let week = (day - 1) / 5
     let last = (g.world.days - 1) / 5
-    let (bx, by, bw) = g.begin_sheet(x, y, w, h, "Weekly schedule", "Week ${week + 1} of ${last + 1}. Tap a square to change it", GRID_TALL + 66.0, true)
+    let (bx, by, bw) = g.begin_sheet(x, y, w, h, "Weekly Schedule", "Week ${week + 1} of ${last + 1}. Tap a square to change it", GRID_TALL + 66.0, true)
     let half = (bw - 8.0) * 0.5
-    g.button(bx, by, half, 44.0, "Week before", "", .Day(week * 5 - 4), .Quiet, week > 0)
-    g.button(bx + half + 8.0, by, half, 44.0, "Week after", "", .Day(week * 5 + 6), .Quiet, week < last)
+    g.button(bx, by, half, 44.0, "Week Before", "", .Day(week * 5 - 4), .Quiet, week > 0)
+    g.button(bx + half + 8.0, by, half, 44.0, "Week After", "", .Day(week * 5 + 6), .Quiet, week < last)
     g.paint_week(bx, by + 54.0, bw, day)
     g.end_sheet(x, y, w, h)
 }
@@ -66,7 +66,7 @@ pub fn Game.panel_duty(mut g: Game, day: i64, tail: u64, x: f64, y: f64, w: f64,
     let slots: Vec<(i64, i64)> = []
     for go in [1i64, 2, 3, 0] { for spot in 0..p.slots(go) { slots.push((go, spot)) } }
     let sub = if slots.len() == 0 { "Nothing is planned that day" } else { "Tap a slot to put it there, or again to take it out" }
-    let (bx, y0, bw) = g.begin_sheet(x, y, w, h, "${g.num(tail)} on day $day", sub, slots.len().to_f64() * 46.0 + 20.0, true)
+    let (bx, y0, bw) = g.begin_sheet(x, y, w, h, "${g.num(tail)} on Day $day", sub, slots.len().to_f64() * 46.0 + 20.0, true)
     let by = y0
     for (go, spot) in slots {
         let fit = p.fit_at(go, spot)
@@ -76,7 +76,7 @@ pub fn Game.panel_duty(mut g: Game, day: i64, tail: u64, x: f64, y: f64, w: f64,
         g.pen.rect(bx, by + 6.0, 4.0, 29.0, fit_ink(fit))
         g.pen.say("${go_name(go)} ${spot + 1}", bx + 14.0, by + 26.0, 15.5, .Bold, .Left, bw * 0.38, INK)
         g.pen.say(fit.label(), bx + bw * 0.44, by + 26.0, 14.0, .Body, .Left, bw * 0.32, fit_ink(fit))
-        let (text, c) = match who { .Some(t) => if on { ("This jet", GOOD) } else { ("${g.num(t)}", INK) }, .None => ("Open", REDX) }
+        let (text, c) = match who { .Some(t) => if on { ("This Jet", GOOD) } else { ("${g.num(t)}", INK) }, .None => ("Open", REDX) }
         g.pen.say(text, bx + bw - 12.0, by + 26.0, 15.0, .Bold, .Right, bw * 0.22, c)
         g.pen.hit(bx, by, bw, 45.0, if on { .Unbook { day, go, spot } } else { .Assign { day, go, spot, tail } })
         by += 46.0
@@ -91,14 +91,14 @@ pub fn Game.ahead_tall(g: Game, t: u64) -> f64 { 142.0 + g.owes(t).len().to_f64(
 /// What a jet is for after today, the configuration to put it in, and maintenance to pull forward.
 pub fn Game.paint_ahead(mut g: Game, t: u64, x: f64, y: f64, w: f64) {
     let next = match g.world.next_use(t, g.world.day + 1) {
-        .Some(b) => "Next: day ${b.day}, ${go_name(b.go).lower()}, ${g.world.day_plan(b.day).fit_at(b.go, b.spot).label().lower()}",
+        .Some(b) => "Next: Day ${b.day}, ${go_name(b.go)}, ${g.world.day_plan(b.day).fit_at(b.go, b.spot).label()}",
         .None => "Nothing scheduled after today",
     }
     g.pen.rect(x, y + 4.0, w, 1.0, RULE)
-    g.pen.say("Later days", x, y + 28.0, 16.0, .Bold, .Left, w * 0.5, INK)
+    g.pen.say("Later Days", x, y + 28.0, 16.0, .Bold, .Left, w * 0.5, INK)
     g.pen.say(next, x, y + 47.0, 14.0, .Body, .Left, w - 104.0, DIM)
     g.button(x + w - 96.0, y + 12.0, 96.0, 40.0, "Schedule", "", .Show(Panel.Week), .Quiet, true)
-    g.pen.say("Set it up for", x, y + 74.0, 14.0, .Bold, .Left, w, DIM)
+    g.pen.say("Set It Up For", x, y + 74.0, 14.0, .Bold, .Left, w, DIM)
     let goal = g.world.tails[t].goal
     let bw = (w - 18.0) / 4.0
     let names: [str; 4] = ["Schedule", "Clean", "A/A", "A/G"]
@@ -110,9 +110,9 @@ pub fn Game.paint_ahead(mut g: Game, t: u64, x: f64, y: f64, w: f64) {
         g.pen.round(x, by, w, 48.0, 8.0, 0xfffaf0ff)
         g.pen.rect(x, by + 8.0, 4.0, 32.0, DEEP[6])
         g.pen.say(d.work.label(), x + 14.0, by + 20.0, 15.5, .Bold, .Left, w - 122.0, INK)
-        let when = if d.start == 0 { "Unplanned, due day ${d.by}" } else { "Planned day ${d.start}, due day ${d.by}" }
+        let when = if d.start == 0 { "Unplanned, Due Day ${d.by}" } else { "Planned Day ${d.start}, Due Day ${d.by}" }
         g.pen.say(why ?? when, x + 14.0, by + 38.0, 13.5, .Body, .Left, w - 122.0, DIM)
-        g.button(x + w - 100.0, by + 4.0, 94.0, 40.0, "Do it today", "", .Pull(d.id), .Go, why is .None)
+        g.button(x + w - 100.0, by + 4.0, 94.0, 40.0, "Do It Today", "", .Pull(d.id), .Go, why is .None)
         by += 54.0
     }
 }

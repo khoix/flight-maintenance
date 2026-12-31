@@ -162,11 +162,14 @@ function note(voice, midi, loud, len) {
   else if (voice === 5) tone('square', hz, t, len, v * .4, .004);
   else { tone('sine', hz, t, len, v, len * .4); tone('triangle', hz * 1.004, t, len, v * .5, len * .4); }
 }
+// Phones only allow sound from a finished tap, so this runs when the finger lifts, not when it lands.
 function wake() { try { if (!audio) {
+  // Lets an iPhone play it with the ring switch on silent.
+  if (navigator.audioSession) navigator.audioSession.type = 'playback';
   audio = new AudioContext(); out = audio.createDynamicsCompressor(); out.connect(audio.destination);
   hiss = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
   const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-} if (audio.state === 'suspended') audio.resume().catch(() => {}); } catch {} }
+} if (audio.state !== 'running') audio.resume().catch(() => {}); } catch {} }
 
 function readSave() { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } }
 function saveText() {
@@ -228,8 +231,8 @@ function mend(e) {
 
 const send = (kind, x = 0, y = 0, by = 0) => { if (game) try { api.ps_input(game, kind, x, y, by); } catch (e) { mend(e); } };
 const fingers = new Map();
+for (const kind of ['pointerup', 'touchend', 'click']) addEventListener(kind, wake, { capture: true, passive: true });
 canvas.addEventListener('pointerdown', e => {
-  wake();
   try { canvas.setPointerCapture(e.pointerId); } catch {}
   fingers.set(e.pointerId, [e.clientX, e.clientY]);
   if (fingers.size === 1 && e.button === 0) send(0, e.clientX, e.clientY);

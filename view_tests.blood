@@ -105,6 +105,15 @@ test "tails can be scheduled by taps, before and during the shift" {
     assert g.world.sound()
 }
 
+test "one tap closes the rules" {
+    let g = at_work(4)
+    g.act(.Show(Panel.Menu))
+    g.act(.Show(Panel.Help))
+    g.act(.Show(Panel.Rules))
+    g.act(.Close)
+    assert g.view.panel == Panel.Closed
+}
+
 test "a broken save starts a new month" {
     for text in ["", "{", "null", "{\"version\":1}", "[1,2,3]"] {
         let g = Game.start(1, text)

@@ -318,23 +318,23 @@ pub fn Person.called(p: Person) -> str { NAMES[p.name % 40] }
 
 pub fn Shop.label(s: Shop) -> str {
     match s {
-        .Crew => "Crew chief",
+        .Crew => "Crew Chief",
         .Weapons => "Weapons",
         .Avionics => "Avionics",
         .Engines => "Engines",
-        .Electric => "Electro-environmental",
+        .Electric => "Electro-Environmental",
         .Hydro => "Hydraulics",
-        .Fuels => "Fuel systems",
+        .Fuels => "Fuel Systems",
         .Egress => "Egress",
         .Skins => "Structures",
-        .Lab => "NDI lab",
+        .Lab => "NDI Lab",
         .Pol => "Fuels (POL)",
         .Nobody => "",
     }
 }
 /// A shorter name for tight spaces.
 pub fn Shop.brief(s: Shop) -> str {
-    match s { .Electric => "E&E", .Fuels => "Fuel sys", .Pol => "POL", .Lab => "NDI", .Skins => "Structures", _ => s.label() }
+    match s { .Electric => "E&E", .Fuels => "Fuel Sys", .Pol => "POL", .Lab => "NDI", .Skins => "Structures", _ => s.label() }
 }
 /// The same name inside a sentence.
 pub fn Shop.word(s: Shop) -> str { match s { .Electric | .Pol | .Lab => s.brief(), _ => s.brief().lower() } }
@@ -358,39 +358,39 @@ pub const SHOPS: [Shop; 11] = [.Crew, .Weapons, .Avionics, .Engines, .Electric, 
 
 pub fn Gear.label(g: Gear) -> str {
     match g {
-        .Truck => "Fuel truck",
-        .Power => "Ground power cart",
-        .Mule => "Hydraulic mule",
-        .Jammer => "Bomb loader",
-        .Jacks => "Jack set",
-        .Lox => "LOX cart",
-        .Kit => "Tool kit (CTK)",
+        .Truck => "Fuel Truck",
+        .Power => "Ground Power Cart",
+        .Mule => "Hydraulic Mule",
+        .Jammer => "Bomb Loader",
+        .Jacks => "Jack Set",
+        .Lox => "LOX Cart",
+        .Kit => "Tool Kit (CTK)",
         .Bare => "",
     }
 }
 pub const GEARS: [Gear; 7] = [.Truck, .Power, .Mule, .Jammer, .Jacks, .Lox, .Kit]
 
-pub fn Fit.label(f: Fit) -> str { match f { .Clean => "Clean", .Air => "Air-to-air", .Ground => "Air-to-ground" } }
+pub fn Fit.label(f: Fit) -> str { match f { .Clean => "Clean", .Air => "Air-to-Air", .Ground => "Air-to-Ground" } }
 
 pub fn Work.label(k: Work) -> str {
     match k {
         .Preflight => "Preflight",
         .Thruflight => "Thruflight",
-        .Service => "LOX and fluids",
+        .Service => "LOX and Fluids",
         .Refuel => "Refuel",
-        .Load => "Load munitions",
+        .Load => "Load Munitions",
         .Config => "Reconfigure",
-        .Oil => "Oil sample (JOAP)",
+        .Oil => "Oil Sample (JOAP)",
         .Release => "Sign the ER",
         .Launch => "Launch",
         .Recover => "Recover",
         .Fix => "Fix",
-        .Search => "Lost tool search",
+        .Search => "Lost Tool Search",
         .Wash => "Wash",
-        .Seat => "Seat time change",
+        .Seat => "Seat Time Change",
         .Tcto => "TCTO",
         .Scope => "Borescope",
-        .Phase => "Phase inspection",
+        .Phase => "Phase Inspection",
     }
 }
 
@@ -398,15 +398,15 @@ pub fn Sys.label(s: Sys) -> str {
     match s {
         .Engine => "Engine",
         .Radar => "Radar",
-        .Controls => "Flight controls",
+        .Controls => "Flight Controls",
         .Hydraulic => "Hydraulics",
-        .Leak => "Fuel leak",
-        .Wheels => "Brakes and gear",
+        .Leak => "Fuel Leak",
+        .Wheels => "Brakes and Gear",
         .Power => "Electrical",
         .Cooling => "Cooling (ECS)",
-        .Seat => "Ejection seat",
-        .Panel => "Panel damage",
-        .Stores => "Stores station",
+        .Seat => "Ejection Seat",
+        .Panel => "Panel Damage",
+        .Stores => "Stores Station",
     }
 }
 pub const SYSTEMS: [Sys; 11] = [.Engine, .Radar, .Controls, .Hydraulic, .Leak, .Wheels, .Power, .Cooling, .Seat, .Panel, .Stores]

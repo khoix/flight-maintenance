@@ -15,7 +15,7 @@ its own if you download it, without the game's fonts.
 
 1. **Plan the month.** Choose 1, 2 or 4 weeks (42, 84 or 168 sorties). The game works out how many lines to
    schedule from the contract and attrition. Set the turn pattern, spares and scheduled maintenance for each
-   day, put tails on lines and spares in the weekly grid, or tap **Draft it for me**.
+   day, put tails on lines and spares in the weekly grid, or tap **Draft It for Me**.
 2. **Brief the day.** Check the weather, the overnight notes and which jet has which line. If a scheduled jet is
    down, the game suggests a replacement and you choose.
 3. **Run the shift.** Tap a jet and send crews to its jobs: preflight, LOX and fluids, fuel, load, JOAP, ER,
@@ -45,7 +45,7 @@ shows the day as sheet music, with a stave for each jet and a flag for each take
 
 The month saves itself in the browser you play in. It does not follow you to another browser or device.
 
-## Rules it follows
+## Rules of Engagement
 
 The game is based on public guidance such as DAFI 21-101, TO 00-20-1, TO 00-25-172 and DAFMAN 91-203, simplified
 for play. The source PDFs were not opened while building it, and the rules were taken from passages quoted in
@@ -63,6 +63,7 @@ blood test --skip-tag slow    # rules and interface
 blood test --tag slow         # whole months played by a simulated player
 node web/play_test.js         # plays index.html in a browser
 node web/pwa_test.js          # checks installing, offline play and the link preview
+node web/sound_test.js        # checks that phones can hear it
 node web/images.js            # redraws the plane icons in icons/
 ```
 
