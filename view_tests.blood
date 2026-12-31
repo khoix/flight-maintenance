@@ -183,6 +183,30 @@ test "one tap closes the rules" {
     assert g.view.panel == Panel.Closed
 }
 
+test "holding the speed button stops the clock from any speed, and letting go does nothing more" {
+    for speed in [0i64, 1, 2] {
+        let g = at_work(4)
+        g.view.speed = speed
+        g.frame(0.016)
+        let at: (f64, f64) = (0.0, 0.0)
+        for h in g.hits { if h.act == Act.Speed { at = (h.x + h.w * 0.5, h.y + h.h * 0.5) } }
+        assert at.0 > 0.0
+        g.press(at.0, at.1)
+        for _ in 0..3 { g.frame(0.1) }
+        assert g.view.speed == speed
+        for _ in 0..3 { g.frame(0.1) }
+        assert g.view.speed == 0
+        for _ in 0..10 { g.frame(0.1) }
+        g.release(at.0, at.1)
+        assert g.view.speed == 0
+        // A quick tap still steps through the speeds.
+        g.press(at.0, at.1)
+        g.frame(0.1)
+        g.release(at.0, at.1)
+        assert g.view.speed == 1
+    }
+}
+
 priv fn offers(g: Game, act: Act) -> bool {
     for h in g.hits { if h.act == act { return true } }
     false
