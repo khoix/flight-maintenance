@@ -73,8 +73,6 @@ pub struct View {
     pub at_y: f64 = 0.0
     pub flash: f64 = 0.0
     pub shake: f64 = 0.0
-    pub beat: u64 = 0
-    pub beat_in: f64 = 0.0
     pub notes: Vec<Note>
     pub sounds: Vec<u64>
     pub spoken: Vec<str>
@@ -120,14 +118,12 @@ pub fn Game.frame(mut g: Game, dt: f64) {
     let real = std.f64.clamp(dt, 0.0, 0.1)
     g.view.clock += real
     let stopped = g.view.title || g.view.panel == Panel.ConfirmNew || g.view.panel == Panel.Help || g.view.panel == Panel.Rules
-    let playing = false
     if g.world.stage == Stage.Shift && !stopped && g.view.speed > 0 {
         let ev: Vec<Event> = []
         let rate = match g.view.speed { 1 => 1.4, _ => 5.5 }
         g.world.step(real * rate, mut ev)
         g.react(ev)
         if g.world.stage == Stage.Turnover { g.show(.Closed) }
-        playing = true
     }
     for i in 0..g.view.notes.len() { g.view.notes[i].left -= real }
     g.view.notes.retain { n => n.left > 0.0 }
@@ -146,8 +142,6 @@ pub fn Game.frame(mut g: Game, dt: f64) {
         _ => {}
     }
     g.paint()
-    // After the picture, because painting starts a new list and would wipe the notes.
-    if playing { g.play_music(real) }
 }
 
 pub fn Game.show(mut g: Game, p: Panel) {
@@ -283,43 +277,14 @@ pub fn Game.calls(g: Game) -> Vec<Job> {
 
 // ── Music ───────────────────────────────────────────────────────────────────────────────────────
 
-const ROOTS: [f64; 4] = [50.0, 57.0, 59.0, 55.0]
-const THIRDS: [f64; 4] = [54.0, 61.0, 62.0, 59.0]
-const FIFTHS: [f64; 4] = [57.0, 64.0, 66.0, 62.0]
+/// Under a menu the music drops to this share of its volume.
+pub const UNDER_MENU: f64 = 0.4
 
-/// Every kind of work is an instrument. A crew that stops falls silent, so a good day sounds full.
-priv fn Game.play_music(mut g: Game, dt: f64) {
-    g.view.beat_in -= dt
-    if g.view.beat_in > 0.0 { return }
-    g.view.beat_in += 0.25
-    g.view.beat += 1
-    if g.view.quiet > 0 { return }
-    let on: [i64; 7] = [0, 0, 0, 0, 0, 0, 0]
-    for j in g.world.jobs { if j.state == State.Working && !(g.world.storm && g.world.outdoors(j)) { on[family(j.work)] += 1 } }
-    let up: i64 = 0
-    for t in g.world.tails { if t.place == Place.Air { up += 1 } }
-    let b = g.view.beat
-    let step = b % 8
-    let bar = b / 8 % 4
-    let root: f64 = ROOTS[bar]
-    let third: f64 = THIRDS[bar]
-    let fifth: f64 = FIFTHS[bar]
-    let chord: [f64; 4] = [root + 12.0, third + 12.0, fifth + 12.0, root + 24.0]
-    if on[0] > 0 && step % 2 == 0 { g.pen.note(0, chord[(step / 2 + bar) % 4], 0.30, 0.5) }
-    if on[0] > 2 && step % 2 == 1 { g.pen.note(0, chord[(step / 2 + 2) % 4] + 12.0, 0.18, 0.4) }
-    if on[1] > 0 && (step == 0 || step == 3 || step == 6) { g.pen.note(1, root - 12.0, 0.42, 0.34) }
-    if on[2] > 0 && step % 4 == 0 { g.pen.note(2, 40.0, 0.5, 0.2) }
-    if on[2] > 0 && step % 4 == 2 { g.pen.note(3, 60.0, 0.16, 0.08) }
-    if on[3] > 0 && step == 5 { g.pen.note(4, chord[3] + 12.0, 0.18, 1.2) }
-    if on[4] > 0 && step % 2 == 1 { g.pen.note(5, chord[(step + bar) % 4], 0.16, 0.22) }
-    if on[4] > 1 && step == 4 { g.pen.note(5, fifth + 24.0, 0.14, 0.3) }
-    if on[5] > 0 { g.pen.note(3, 60.0, 0.05 + 0.02 * step.to_f64(), 0.05) }
-    if on[6] > 0 && step == 0 { g.pen.note(6, third, 0.12, 1.9) }
-    if up > 0 && step == 0 {
-        g.pen.note(6, root + 12.0, 0.13, 2.0)
-        g.pen.note(6, fifth + 12.0, 0.11, 2.0)
-        if up > 3 { g.pen.note(6, third + 24.0, 0.08, 2.0) }
-    }
+/// Which track to play and how loud: 1 is the shift, 2 is everything else and 0 is silence.
+pub fn Game.music(g: Game) -> (u64, f64) {
+    if g.view.quiet > 0 { return (0, 0.0) }
+    let menu = match g.view.panel { .Menu | .Help | .Rules | .ConfirmNew | .Week | .Duty { day: _, tail: _ } => true, _ => false }
+    (if g.world.stage == Stage.Shift && !g.view.title { 1 } else { 2 }, if menu { UNDER_MENU } else { 1.0 })
 }
 
 // ── Input ───────────────────────────────────────────────────────────────────────────────────────

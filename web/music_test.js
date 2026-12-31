@@ -1,0 +1,36 @@
+// Listens to the page: each track starts, menus turn it down to 40%, the loop has no gap, and hiding the game stops it.
+// Run: ./build.sh && node web/music_test.js  (needs Playwright and Chromium)
+const { chromium } = require('playwright'), fs = require('fs'), http = require('http'), path = require('path'), assert = require('assert');
+const root = path.join(__dirname, '..');
+const server = http.createServer((q, r) => { const f = path.join(root, q.url === '/' ? 'index.html' : q.url.split('?')[0]); if (!f.startsWith(root) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : f.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' }); r.end(fs.readFileSync(f)); });
+(async () => {
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  const url = `http://127.0.0.1:${server.address().port}/`, browser = await chromium.launch(), p = await browser.newPage({ viewport: { width: 390, height: 800 } }), errors = [];
+  p.on('pageerror', e => errors.push(e.message));
+  await p.addInitScript(() => { const Real = AudioContext; window.AudioContext = class extends Real { constructor() { super(); window.ctx = this; window.gains = []; window.loops = []; }
+    createGain() { const g = super.createGain(); gains.push(g); return g; } createBufferSource() { const s = super.createBufferSource(); loops.push(s); return s; } }; });
+  await p.goto(url); await p.waitForTimeout(500);
+  const tap = async (x, y) => { await p.mouse.click(x, y); await p.waitForTimeout(250); };
+  // The music's own gain: the one fed by the latest long loop.
+  const now = () => p.evaluate(() => { const l = loops.filter(s => s.buffer?.duration > 30).pop(); return { length: l && l.loopEnd - l.loopStart, count: loops.filter(s => s.buffer?.duration > 30).length, gain: Math.max(0, ...gains.filter(g => g.gain.value > .1 && g.gain.value < .5).map(g => g.gain.value)), state: ctx.state }; });
+  await tap(75, 507); await p.waitForTimeout(2500);
+  let m = await now(); assert(Math.abs(m.length - 59.382) < .001, 'calm music while planning'); assert(Math.abs(m.gain - .45) < .02, 'full volume: ' + m.gain);
+  await tap(85, 764); await tap(290, 764); await tap(290, 764); await p.waitForTimeout(3000);
+  m = await now(); assert.equal(m.count, 2); assert(Math.abs(m.length - 56.824) < .001, 'the shift track'); assert(Math.abs(m.gain - .45) < .02);
+  await tap(351, 764); await p.waitForTimeout(1200); m = await now(); assert(Math.abs(m.gain - .18) < .01, '40% under the menu: ' + m.gain);
+  await p.keyboard.press('Escape'); await p.waitForTimeout(1200); m = await now(); assert(Math.abs(m.gain - .45) < .02, 'back up again: ' + m.gain);
+  // The join: no silence there, and no jump bigger than the music makes by itself.
+  const joins = await p.evaluate(async () => { const out = []; for (const s of loops.filter(s => s.buffer?.duration > 30)) {
+    const rate = s.buffer.sampleRate, len = s.loopEnd - s.loopStart, off = new OfflineAudioContext(1, rate * 4, rate), q = off.createBufferSource();
+    q.buffer = s.buffer; q.loop = true; q.loopStart = s.loopStart; q.loopEnd = s.loopEnd; q.connect(off.destination); q.start(0, s.loopEnd - 2);
+    const d = (await off.startRendering()).getChannelData(0), at = 2 * rate, jump = (a, b) => { let m = 0; for (let i = a; i < b; i++) m = Math.max(m, Math.abs(d[i] - d[i - 1])); return m; };
+    let quiet = 9; for (let i = at - rate / 5; i < at + rate / 5; i += rate / 50) { let e = 0; for (let k = 0; k < rate / 50; k++) e += d[Math.floor(i) + k] ** 2; quiet = Math.min(quiet, Math.sqrt(e / (rate / 50))); }
+    out.push({ len, jump: jump(at - 50, at + 50), usual: jump(1, d.length), quiet }); } return out; });
+  for (const j of joins) { assert(j.jump <= j.usual * .9, 'a click at the join'); assert(j.quiet > .005, 'a gap at the join'); }
+  await p.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }); await p.waitForTimeout(300);
+  assert.equal((await now()).state, 'suspended', 'quiet in the background');
+  await p.evaluate(() => { Object.defineProperty(document, 'hidden', { value: false, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }); await p.waitForTimeout(300);
+  assert.equal((await now()).state, 'running'); assert.deepEqual(errors, []);
+  console.log('ok: music plays', JSON.stringify(joins));
+  await browser.close(); server.close();
+})().catch(e => { console.error(e.message); process.exit(1); });

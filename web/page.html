@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pro Super</title>
-<meta name="claude:search" content="Pro Super is an aircraft maintenance resource game. You are the lead production superintendent of a fictional F-16 squadron: plan the monthly fly schedule and turn patterns, then dispatch crew chiefs, weapons loaders, specialists, fuel trucks and gear to make every takeoff, answer radio calls, fix breaks and meet the sortie contract. Animated flightline and music made by the work.">
+<meta name="claude:search" content="Pro Super is an aircraft maintenance resource game. You are the lead production superintendent of a fictional F-16 squadron: plan the monthly fly schedule and turn patterns, then dispatch crew chiefs, weapons loaders, specialists, fuel trucks and gear to make every takeoff, answer radio calls, fix breaks and meet the sortie contract. Animated flightline and an original rock soundtrack.">
 <meta name="description" content="A symphony of small miracles, every day. Run an F-16 flightline, make every takeoff and meet the contract.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Pro Super">
@@ -106,7 +106,7 @@ function paint(o, n, bytes) {
       case 16: { const k = o[i+1]; ctx.beginPath(); for (let j = 0; j < k; j++) ctx.lineTo(o[i+2+j*2], o[i+3+j*2]); ctx.closePath(); ctx.fillStyle = css(o[i+2+k*2]); ctx.fill(); i += 3 + k * 2; break; }
       case 20: play(o[i+1]); i += 2; break;
       case 21: say.textContent = words(o[i+1], o[i+2]); i += 3; break;
-      case 22: note(o[i+1], o[i+2], o[i+3], o[i+4]); i += 5; break;
+      case 22: music(o[i+1], o[i+2]); i += 3; break;
       default: throw new Error('Unknown drawing command ' + o[i]);
     }
   }
@@ -150,17 +150,33 @@ function play(id) {
   const s = SOUNDS[id];
   if (s) for (const [pitch, at, len] of s.slice(2)) tone(s[0], pitch, t + at, len, s[1]);
 }
-// The band. Every kind of work under way plays one of these voices.
-function note(voice, midi, loud, len) {
-  if (!ready()) return;
-  const t = audio.currentTime + .02, hz = 440 * 2 ** ((midi - 69) / 12), v = loud * .28;
-  if (voice === 0) { tone('triangle', hz, t, len, v); tone('sine', hz * 4, t, len * .3, v * .18); }
-  else if (voice === 1) tone('triangle', hz, t, len, v * 1.3);
-  else if (voice === 2) tone('sine', 120, t, len, v * 1.8).frequency.exponentialRampToValueAtTime(42, t + len);
-  else if (voice === 3) rush(t, len, v, 7000, 7500, .003, 'highpass');
-  else if (voice === 4) { tone('sine', hz, t, len, v); tone('sine', hz * 2.76, t, len * .5, v * .3); }
-  else if (voice === 5) tone('square', hz, t, len, v * .4, .004);
-  else { tone('sine', hz, t, len, v, len * .4); tone('triangle', hz * 1.004, t, len, v * .5, len * .4); }
+// The background music. Each file is one loop with half a second of itself on both ends, so the join never lands on
+// the silence that MP3 adds. It skips the compressor, which would undo a change of volume.
+const TRACKS = { 1: ['music/shift.mp3', 56.824], 2: ['music/calm.mp3', 59.382] }, MUSIC_LOUD = .45;
+let playing = 0, level = 1, band = null, retry = 0;
+function music(track, loud) {
+  // Opened as a downloaded file there is no music: browsers do not let a file load others.
+  if (!audio || location.protocol === 'file:' || (!track && !playing)) return;
+  if (track !== playing && performance.now() >= retry) {
+    if (band) { band.gain.gain.setTargetAtTime(0, audio.currentTime, .25); band.src?.stop(audio.currentTime + 1.5); }
+    playing = track; band = null; level = loud;
+    if (track) start_band(band = { gain: audio.createGain(), src: null }, ...TRACKS[track]);
+  }
+  if (band && loud !== level) { level = loud; band.gain.gain.setTargetAtTime(loud * MUSIC_LOUD, audio.currentTime, .12); }
+}
+async function start_band(me, file, length) {
+  try {
+    const got = await fetch(file); if (!got.ok) throw new Error(got.status);
+    const buffer = await audio.decodeAudioData(await got.arrayBuffer());
+    if (band !== me) return;
+    const src = me.src = audio.createBufferSource();
+    src.buffer = buffer; src.loop = true; src.loopStart = .25; src.loopEnd = .25 + length;
+    me.gain.gain.setValueAtTime(0, audio.currentTime); me.gain.gain.setTargetAtTime(level * MUSIC_LOUD, audio.currentTime, .3);
+    src.connect(me.gain).connect(audio.destination); src.start(0, .25);
+  } catch (e) {
+    console.warn('No music', e);
+    if (band === me) { band = null; playing = 0; retry = performance.now() + 15000; }
+  }
 }
 // Phones only allow sound from a finished tap, so this runs when the finger lifts, not when it lands.
 function wake() { try { if (!audio) {
@@ -259,7 +275,7 @@ addEventListener('keydown', e => {
 });
 addEventListener('resize', resize);
 addEventListener('pagehide', store);
-document.addEventListener('visibilitychange', () => { if (document.hidden) store(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { store(); audio?.suspend().catch(() => {}); } else if (audio) wake(); });
 
 async function start(kept) {
   try {
