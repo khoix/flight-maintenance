@@ -27,6 +27,7 @@ pub enum Act {
     SwapTo { line: u64, tail: u64 },
     Speed,
     Fast,
+    Strip { by: i64 },
     Level { channel: u64 },
     Mute { channel: u64 },
     Score,
@@ -87,6 +88,8 @@ pub struct View {
     pub from_x: f64 = 0.0
     pub from_y: f64 = 0.0
     pub at_y: f64 = 0.0
+    pub at_x: f64 = 0.0
+    pub strip: Strip
     pub flash: f64 = 0.0
     pub shake: f64 = 0.0
     pub notes: Vec<Note>
@@ -97,7 +100,46 @@ pub struct View {
 /// Everything one running game holds.
 pub struct Game { pub world: World, pub view: View, pub pen: Pen, pub hits: Vec<Hit> }
 
-pub fn View.new() -> View { View { mix: Mix.new(), picked: [], notes: [], sounds: [], spoken: [] } }
+/// The takeoffs along the top, when there are too many to show at once. Distances are in pixels.
+pub struct Strip {
+    pub at: f64 = 0.0
+    /// Where it is gliding to.
+    pub goal: f64 = 0.0
+    pub max: f64 = 0.0
+    pub step: f64 = 78.0
+    /// How many show at once.
+    pub page: f64 = 4.0
+    pub held: bool = false
+    pub pulled: bool = false
+    pub speed: f64 = 0.0
+    pub last: f64 = 0.0
+}
+/// Follows the finger.
+pub fn Strip.pull(mut s: Strip, by: f64) {
+    s.at = std.f64.clamp(s.at + by, 0.0, s.max)
+    s.goal = s.at
+    s.pulled = true
+}
+/// Lets go: a flick carries on, and it always comes to rest on a whole takeoff.
+pub fn Strip.drop(mut s: Strip) {
+    if s.pulled { s.settle(s.at + s.speed * 0.22) }
+    s.held = false
+    s.pulled = false
+}
+priv fn Strip.settle(mut s: Strip, to: f64) { s.goal = std.f64.clamp(std.f64.round(to / s.step) * s.step, 0.0, s.max) }
+/// An arrow moves a whole screen of takeoffs.
+pub fn Strip.turn(mut s: Strip, by: i64) { s.settle(s.goal + by.to_f64() * s.page * s.step) }
+pub fn Strip.run(mut s: Strip, dt: f64, calm: bool) {
+    s.goal = std.f64.clamp(s.goal, 0.0, s.max)
+    if s.pulled { if dt > 0.0 { s.speed = s.speed * 0.5 + (s.at - s.last) / dt * 0.5 } } else {
+        s.speed = 0.0
+        s.at += (s.goal - s.at) * (if calm { 1.0 } else { std.f64.min(dt * 13.0, 1.0) })
+        if std.f64.abs(s.goal - s.at) < 0.4 { s.at = s.goal }
+    }
+    s.last = s.at
+}
+
+pub fn View.new() -> View { View { mix: Mix.new(), strip: Strip {}, picked: [], notes: [], sounds: [], spoken: [] } }
 
 pub fn View.tell(mut v: View, text: str, tone: Tone, panel: Panel) {
     v.spoken.push(text.clone())
@@ -112,6 +154,8 @@ pub fn View.in_menu(v: View) -> bool {
 /// How fast the clock is running now: 0 is stopped.
 pub fn View.pace(v: View) -> i64 { if v.in_menu() { 0 } else { v.speed } }
 
+/// How wide the panel beside the flightline is.
+pub fn View.side(v: View) -> f64 { if v.wide() { std.f64.clamp(v.w * 0.42, 300.0, 384.0) } else { 0.0 } }
 /// Room for a panel beside the flightline: a desktop, or a phone on its side.
 pub fn View.wide(v: View) -> bool { v.w >= 900.0 || v.short() }
 pub fn View.short(v: View) -> bool { v.h < 520.0 && v.w >= 600.0 }
@@ -140,6 +184,7 @@ pub fn Game.frame(mut g: Game, dt: f64) {
     let real = std.f64.clamp(dt, 0.0, 0.1)
     g.view.clock += real
     g.hold(real)
+    g.view.strip.run(real, g.view.calm)
     if g.view.splash {
         g.paint()
         return
@@ -331,8 +376,12 @@ pub fn Game.press(mut g: Game, x: f64, y: f64) {
     g.view.from_x = x
     g.view.from_y = y
     g.view.at_y = y
+    g.view.at_x = x
+    g.view.strip.held = g.world.stage == Stage.Shift && !g.view.splash && !g.view.title && g.view.strip.max > 0.0 && y >= 60.0 && y < 110.0 && x < g.strip_end()
     g.grab(x, y)
 }
+/// The right edge of the takeoffs: a side panel starts there on a wide screen.
+priv fn Game.strip_end(g: Game) -> f64 { g.view.w - g.view.side() }
 /// Holding the speed button runs the clock fast.
 priv fn Game.hold(mut g: Game, dt: f64) {
     if !g.view.down || g.view.moved || g.view.used { return }
@@ -350,12 +399,14 @@ pub fn Game.drag(mut g: Game, x: f64, y: f64) {
         return
     }
     if std.f64.hypot(x - g.view.from_x, y - g.view.from_y) > 9.0 { g.view.moved = true }
-    if g.view.moved { g.wheel(g.view.at_y - y) }
+    if g.view.moved { if g.view.strip.held { g.view.strip.pull(g.view.at_x - x) } else { g.wheel(g.view.at_y - y) } }
     g.view.at_y = y
+    g.view.at_x = x
 }
 pub fn Game.cancel(mut g: Game) {
     g.view.down = false
     g.view.sliding = .None
+    g.view.strip.drop()
 }
 pub fn Game.release(mut g: Game, x: f64, y: f64) {
     if !g.view.down { return }
@@ -365,6 +416,7 @@ pub fn Game.release(mut g: Game, x: f64, y: f64) {
         g.view.sounds.push(3)
         return
     }
+    g.view.strip.drop()
     if g.view.moved || g.view.used { return }
     if g.hit_at(x, y) is .Some(act) { g.act(act) }
 }
@@ -518,6 +570,7 @@ pub fn Game.act(mut g: Game, act: Act) {
                 g.view.speed = std.num.max(g.view.speed, 1)
             } else { g.view.speed = if g.view.speed == 0 { 1 } else { 0 } }
         }
+        .Strip(by) => { g.view.strip.turn(by) }
         .Fast => {
             if g.view.in_menu() { g.show(.Closed) }
             g.view.speed = 2
@@ -556,6 +609,7 @@ pub fn Game.act(mut g: Game, act: Act) {
         }
         .StartShift => {
             g.world.start_shift()
+            g.view.strip = Strip {}
             g.view.speed = 1
             g.view.scroll = 0.0
             g.show(.Closed)
