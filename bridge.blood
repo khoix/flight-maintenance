@@ -69,3 +69,11 @@ pub fn ps_save(h: u64, mut out: [u8]) -> u32 {
     std.hot.box_put(h, move g)
     bytes.len().to_u32()
 }
+
+/// Puts back the sound settings the page remembered: three volumes from 0 to 100 and the mutes as bits.
+@export("ps_mix")
+pub fn ps_mix(h: u64, master: f64, music: f64, effects: f64, mutes: u32) {
+    let g = std.hot.box_take<Game>(h)
+    g.view.mix.restore([master.to_i64(), music.to_i64(), effects.to_i64()], mutes.to_u64())
+    std.hot.box_put(h, move g)
+}

@@ -9,7 +9,7 @@ const server = http.createServer((q, r) => { if (hold && q.url.endsWith('.mp3'))
   const url = `http://127.0.0.1:${server.address().port}/`, browser = await chromium.launch(), p = await browser.newPage({ viewport: { width: 390, height: 800 } }), errors = [];
   p.on('pageerror', e => errors.push(e.message));
   await p.addInitScript(() => { const Real = AudioContext; window.AudioContext = class extends Real { constructor() { super(); window.ctx = this; window.gains = []; window.loops = []; }
-    createGain() { const g = super.createGain(); gains.push(g); return g; } createBufferSource() { const s = super.createBufferSource(); loops.push(s); return s; } }; });
+    createGain() { const g = super.createGain(); gains.push(g); window.effectsOut ||= () => gains[0]; return g; } createBufferSource() { const s = super.createBufferSource(); loops.push(s); return s; } }; });
   await p.goto(url); await p.waitForTimeout(500);
   const tap = async (x, y) => { await p.mouse.click(x, y); await p.waitForTimeout(250); };
   // The music's own gain: the one fed by the latest long loop.
@@ -30,6 +30,14 @@ const server = http.createServer((q, r) => { if (hold && q.url.endsWith('.mp3'))
     await p.keyboard.press(key); await p.waitForTimeout(900); m = await now(); assert(Math.abs(m.gain - .1125) < .01, '25% for ' + key + ': ' + m.gain);
     await p.keyboard.press(key === 's' ? 's' : 'Escape'); await p.waitForTimeout(900); m = await now(); assert(Math.abs(m.gain - .45) < .02, 'back up after ' + key + ': ' + m.gain);
   }
+  // The sound panel: drag the music to half, mute the effects, and find both as they were after a reload.
+  const kept = () => p.evaluate(() => localStorage['pro-super-sound-1']);
+  await tap(351, 764); await tap(195, 500);  // Menu, Sound
+  await p.mouse.move(258, 613); await p.mouse.down(); await p.mouse.move(146, 613, { steps: 5 }); await p.mouse.up(); await p.waitForTimeout(900);
+  assert.equal(await kept(), '100,50,100,0'); m = await now(); assert(Math.abs(m.gain - .1125) < .01, 'half volume: ' + m.gain);
+  await tap(330, 690); await p.waitForTimeout(400); assert.equal(await kept(), '100,50,100,4');
+  if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, 'sound.png') });
+  assert(await p.evaluate(() => effectsOut().gain.value) < .001, 'effects are muted');
   // The join: no silence there, and no jump bigger than the music makes by itself.
   const joins = await p.evaluate(async () => { const out = []; for (const s of loops.filter(s => s.buffer?.duration > 30)) {
     const rate = s.buffer.sampleRate, len = s.loopEnd - s.loopStart, off = new OfflineAudioContext(1, rate * 4, rate), q = off.createBufferSource();
@@ -42,6 +50,7 @@ const server = http.createServer((q, r) => { if (hold && q.url.endsWith('.mp3'))
   assert.equal((await now()).state, 'suspended', 'quiet in the background');
   await p.evaluate(() => { Object.defineProperty(document, 'hidden', { value: false, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }); await p.waitForTimeout(300);
   assert.equal((await now()).state, 'running'); assert.deepEqual(errors, []);
+  await p.reload(); await p.waitForTimeout(600); assert.equal(await kept(), '100,50,100,4', 'remembered');
   console.log('ok: music plays', JSON.stringify(joins));
   await browser.close(); server.closeAllConnections(); server.close();
 })().catch(e => { console.error(e.message); process.exit(1); });

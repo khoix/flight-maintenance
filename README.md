@@ -32,7 +32,8 @@ lightning within 5. A takeoff more than 14 minutes late counts against you, and 
 If the launch had started it is a ground abort, otherwise it is an MND. Both count against FSE.
 
 The shift and the planning screens each have their own music, which drops to 25% while the menu, schedule, score, radio or
-people are up, or the clock is stopped. The clock stops while the menu is up. The **Score** view
+people are up, or the clock is stopped. The clock stops while the menu is up. The menu's **Sound** panel has a
+volume and a mute for master, music and effects, remembered on the device. The **Score** view
 shows the day as sheet music, with a stave for each jet and a flag for each takeoff.
 
 Hold the speed button to stop the clock at once.
@@ -83,9 +84,10 @@ Change the `.blood` files or `web/page.html`, then rebuild. Do not edit `index.h
 | `week.blood`, `week_view.blood` | The weekly schedule by tail, setting jets up for later days, pulling maintenance forward |
 | `day.blood` | The shift: crews, radio calls, launches, landings, breaks, nights |
 | `save.blood` | Saving, and the checks a save must pass |
+| `sound.blood` | The sound panel and its settings |
 | `scene.blood`, `hud.blood`, `view.blood`, `pen.blood` | Flightline, panels, input and music, drawing commands |
 | `bridge.blood`, `web/page.html` | The browser side: painting, sound synthesis and storage |
 | `manifest.webmanifest`, `sw.js`, `icons/`, `fonts/` | Installing it as an app and playing offline |
 | `music/` | Two loops made with Suno. Give a new track a new file name, or installed copies keep the old one |
 | `preview.png` | The picture for link previews. If the site moves, change its address in `web/page.html` |
-| `rules_tests.blood`, `week_tests.blood`, `view_tests.blood`, `bot_tests.blood` | Tests |
+| `rules_tests.blood`, `week_tests.blood`, `sound_tests.blood`, `view_tests.blood`, `bot_tests.blood` | Tests |

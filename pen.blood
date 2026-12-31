@@ -107,6 +107,10 @@ pub fn Pen.both(mut p: Pen, points: [f64], c: u32) {
 }
 /// The background music: which track, and how loud from 0 to 1.
 pub fn Pen.music(mut p: Pen, track: u64, level: f64) { p.put([22.0, track.to_f64(), level]) }
+/// The sound settings, for the page to apply to the effects and to remember.
+pub fn Pen.mix(mut p: Pen, m: Mix) {
+    p.put([23.0, m.effects(), m.level[0].to_f64(), m.level[1].to_f64(), m.level[2].to_f64(), m.mutes().to_f64()])
+}
 
 // ── Colour ──────────────────────────────────────────────────────────────────────────────────────
 

@@ -1,0 +1,90 @@
+/// The sound panel's sliders and mutes.
+namespace prosuper
+
+priv fn mixing(w: f64, h: f64) -> Game {
+    let g = Game.start(6, "")
+    g.resize(w, h)
+    g.act(.Begin(10))
+    g.act(.Draft)
+    g.act(.Publish)
+    g.act(.StartShift)
+    g.act(.Show(Panel.Menu))
+    g.act(.Show(Panel.Sound))
+    g.frame(0.016)
+    g
+}
+priv fn bar(g: Game, channel: u64) -> Hit {
+    for h in g.hits { if h.act == Act.Level(channel) { return h } }
+    assert false
+    g.hits[0]
+}
+
+test "dragging a volume sets it, off either end is still in range, and it does not scroll or press anything" {
+    for size in 0..3u64 {
+        let ws: [f64; 3] = [320.0, 844.0, 1440.0]
+        let hs: [f64; 3] = [568.0, 390.0, 900.0]
+        let g = mixing(ws[size], hs[size])
+        for i in 0..3u64 {
+            let h = bar(g, i)
+            let y = h.y + h.h * 0.5
+            g.press(h.x + h.w * 0.5, y)
+            assert g.view.mix.level[i] == 50
+            g.drag(h.x - 400.0, y + 90.0)
+            g.frame(0.016)
+            assert g.view.mix.level[i] == 0
+            g.drag(h.x + h.w + 400.0, y)
+            assert g.view.mix.level[i] == 100
+            g.drag(h.x + h.w * 0.5, y)
+            g.release(h.x + h.w * 0.5, y + 300.0)
+            g.frame(0.016)
+            assert g.view.mix.level[i] == 50
+            assert g.view.panel == Panel.Sound
+            assert g.view.scroll == 0.0
+        }
+    }
+}
+
+test "master covers both, and mutes keep the volume" {
+    let m = Mix.new()
+    m.set(1, 50)
+    assert m.music() == 0.25
+    assert m.effects() == 1.0
+    m.toggle(0)
+    assert m.music() == 0.0
+    assert m.effects() == 0.0
+    assert m.summary() == "Muted"
+    m.toggle(0)
+    assert m.music() == 0.25
+    m.toggle(1)
+    assert m.summary() == "Effects Only"
+    assert m.level[1] == 50
+    // Moving a muted volume turns it back on.
+    m.set(1, 30)
+    assert !m.mute[1]
+    m.set(2, 0)
+    assert m.summary() == "Music Only"
+    m.toggle(2)
+    assert m.effects() == 1.0
+}
+
+test "settings come back as they were, and nonsense is put in range" {
+    let m = Mix.new()
+    m.restore([35, 900, -4], 5)
+    assert m.level[0] == 35
+    assert m.level[1] == 100
+    assert m.level[2] == 0
+    assert m.mute[0] && !m.mute[1] && m.mute[2]
+    assert m.mutes() == 5
+}
+
+test "the sound panel plays at true volume, stops the clock and closes in one tap" {
+    let g = mixing(390.0, 800.0)
+    let at = g.world.clock
+    for _ in 0..10 { g.frame(0.1) }
+    assert g.world.clock == at
+    assert g.music() == (1, 1.0)
+    g.act(.Mute(1))
+    assert g.music() == (1, 0.0)
+    g.act(.Close)
+    assert g.view.panel == Panel.Closed
+}
