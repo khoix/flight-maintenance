@@ -72,7 +72,7 @@ node web/play_test.js         # plays index.html in a browser
 node web/pwa_test.js          # checks installing, offline play and the link preview
 node web/sound_test.js        # checks that phones can hear it
 node web/music_test.js        # checks both tracks, when the volume drops and the loop joins
-node web/images.js            # redraws the plane icons in icons/
+node web/images.js            # redraws the plane icons in icons/ and the jets in web/jets.webp
 ```
 
 Change the `.blood` files or `web/page.html`, then rebuild. Do not edit `index.html` by hand.
@@ -89,5 +89,6 @@ Change the `.blood` files or `web/page.html`, then rebuild. Do not edit `index.h
 | `bridge.blood`, `web/page.html` | The browser side: painting, sound synthesis and storage |
 | `manifest.webmanifest`, `sw.js`, `icons/`, `fonts/` | Installing it as an app and playing offline |
 | `music/` | Two loops made with Suno. Give a new track a new file name, or installed copies keep the old one |
+| `web/jets.js`, `web/jets.webp` | The jets: the drawing, and the sprite sheet the build puts in the page |
 | `preview.png` | The picture for link previews. If the site moves, change its address in `web/page.html` |
 | `rules_tests.blood`, `week_tests.blood`, `sound_tests.blood`, `view_tests.blood`, `bot_tests.blood` | Tests |
