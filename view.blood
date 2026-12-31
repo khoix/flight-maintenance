@@ -120,13 +120,14 @@ pub fn Game.frame(mut g: Game, dt: f64) {
     let real = std.f64.clamp(dt, 0.0, 0.1)
     g.view.clock += real
     let stopped = g.view.title || g.view.panel == Panel.ConfirmNew || g.view.panel == Panel.Help || g.view.panel == Panel.Rules
+    let playing = false
     if g.world.stage == Stage.Shift && !stopped && g.view.speed > 0 {
         let ev: Vec<Event> = []
         let rate = match g.view.speed { 1 => 1.4, _ => 5.5 }
         g.world.step(real * rate, mut ev)
         g.react(ev)
         if g.world.stage == Stage.Turnover { g.show(.Closed) }
-        g.play_music(real)
+        playing = true
     }
     for i in 0..g.view.notes.len() { g.view.notes[i].left -= real }
     g.view.notes.retain { n => n.left > 0.0 }
@@ -145,6 +146,8 @@ pub fn Game.frame(mut g: Game, dt: f64) {
         _ => {}
     }
     g.paint()
+    // After the picture, because painting starts a new list and would wipe the notes.
+    if playing { g.play_music(real) }
 }
 
 pub fn Game.show(mut g: Game, p: Panel) {

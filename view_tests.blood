@@ -105,6 +105,29 @@ test "tails can be scheduled by taps, before and during the shift" {
     assert g.world.sound()
 }
 
+/// Counts frames that hand a music note to the page. Notes come last, after the picture.
+priv fn notes_in(mut g: Game, frames: u64) -> u64 {
+    let n: u64 = 0
+    for _ in 0..frames {
+        g.frame(0.05)
+        let at = g.pen.ops.len()
+        if at >= 5 && g.pen.ops[at - 5] == 22.0 && g.pen.ops[at - 1] < 3.0 { n += 1 }
+    }
+    n
+}
+
+test "music plays while crews work, and stops when it is turned off or the clock is" {
+    let g = at_work(5)
+    for id in [j.id for j in g.world.jobs] { g.act(.Send(id)) }
+    let _ = notes_in(mut g, 120)
+    assert notes_in(mut g, 200) > 10
+    g.view.quiet = 1
+    assert notes_in(mut g, 100) == 0
+    g.view.quiet = 0
+    g.view.speed = 0
+    assert notes_in(mut g, 100) == 0
+}
+
 test "one tap closes the rules" {
     let g = at_work(4)
     g.act(.Show(Panel.Menu))
