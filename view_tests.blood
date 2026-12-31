@@ -183,6 +183,44 @@ test "one tap closes the rules" {
     assert g.view.panel == Panel.Closed
 }
 
+priv fn offers(g: Game, act: Act) -> bool {
+    for h in g.hits { if h.act == act { return true } }
+    false
+}
+
+test "a saved month waits on the main menu, and is only replaced after asking" {
+    let old = at_work(3)
+    let sizes: [(f64, f64); 4] = [(320.0, 568.0), (390.0, 800.0), (844.0, 390.0), (1440.0, 900.0)]
+    for size in sizes {
+        let g = Game.start(8, old.world.save())
+        g.resize(size.0, size.1)
+        g.act(.Continue)
+        g.frame(0.016)
+        fits(g)
+        assert offers(g, .Resume)
+        // Backing out keeps it.
+        g.act(.Begin(5))
+        g.frame(0.016)
+        fits(g)
+        assert g.view.title
+        assert g.view.panel == Panel.ConfirmNew
+        g.act(.Close)
+        assert g.world.save() == old.world.save()
+        g.act(.Resume)
+        assert !g.view.title
+        assert g.world.stage == Stage.Shift
+        assert g.view.speed == 0
+    }
+    let g = Game.start(8, old.world.save())
+    g.act(.Continue)
+    g.act(.Begin(5))
+    g.act(.Restart)
+    assert !g.view.title
+    assert g.world.days == 5
+    assert g.world.stage == Stage.Plan
+    assert g.view.panel == Panel.Closed
+}
+
 test "the opening screen says tap or click, keeps the clock still, and any tap or key goes on" {
     for text in ["", at_work(3).world.save()] {
         for touch in [true, false] {
@@ -200,7 +238,11 @@ test "the opening screen says tap or click, keeps the clock still, and any tap o
                 g.release(200.0, 300.0)
             } else { g.key(13) }
             assert !g.view.splash
-            assert g.view.title == text.is_empty()
+            // The main menu always comes next, with a way back to a saved month.
+            assert g.view.title
+            assert g.view.resume == !text.is_empty()
+            g.frame(0.016)
+            assert offers(g, .Resume) == g.view.resume
         }
     }
 }
@@ -219,6 +261,7 @@ test "a saved shift opens stopped, where it was left" {
     let text = g.world.save()
     let back = Game.start(1, text)
     back.act(.Continue)
+    back.act(.Resume)
     assert !back.view.title
     assert back.view.speed == 0
     for _ in 0..20 { back.frame(0.1) }

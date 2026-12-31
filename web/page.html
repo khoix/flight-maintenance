@@ -261,7 +261,7 @@ function mend(e) {
   console.error(e);
   canvas.dataset.error = String(e);
   game = 0;
-  if (++faults <= 5) try { open(readSave()); send(5, 0, 0, 13); return; } catch (again) { console.error(again); game = 0; }
+  if (++faults <= 5) try { open(readSave()); send(5, 0, 0, 13); send(5, 0, 0, 13); return; } catch (again) { console.error(again); game = 0; }
   document.getElementById('fail').hidden = false;
 }
 

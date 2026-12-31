@@ -45,6 +45,7 @@ shows the day as sheet music, with a stave for each jet and a flag for each take
 | Escape | Closes a panel |
 
 The opening screen loads the music in the background, and your first tap starts it. The game never waits for it.
+The main menu comes next, with **Resume** if you have a month under way.
 
 The month saves itself in the browser you play in. It does not follow you to another browser or device.
 

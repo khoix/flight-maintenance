@@ -10,7 +10,10 @@ pub fn Game.paint(mut g: Game) {
     g.pen.music(track, level)
     g.view.scroll_max = 0.0
     g.pen.rect(0.0, 0.0, g.view.w, g.view.h, INK)
-    if g.view.splash { g.page_splash() } else if g.view.title { g.page_title() } else {
+    if g.view.splash { g.page_splash() } else if g.view.title {
+        g.page_title()
+        g.over_page()
+    } else {
         match g.world.stage {
             .Plan => { g.page_plan() }
             .Brief => { g.page_brief() }
@@ -162,7 +165,10 @@ priv fn Game.page_title(mut g: Game) {
     g.backdrop()
     g.pen.rect(0.0, 0.0, vw, vh, 0x101c3c80)
     let w = std.f64.min(vw - 28.0, 430.0)
-    let h = 432.0
+    let more = if g.view.resume { 66.0 } else { 0.0 }
+    // A phone on its side has no room for the introduction.
+    let intro = if vh < 444.0 + more { 0.0 } else { 132.0 }
+    let h = 300.0 + intro + more
     let x = (vw - w) * 0.5
     let y = std.f64.max((vh - h) * 0.55, 6.0)
     g.pen.round(x, y + 4.0, w, h, 14.0, 0x00000060)
@@ -175,20 +181,25 @@ priv fn Game.page_title(mut g: Game) {
         "Run the line: send the right people and gear, and answer the radio.",
         "Make every takeoff time. A jet you cannot deliver is an MND.",
     ]
-    for i in 0..3u64 {
+    if intro > 0.0 { for i in 0..3u64 {
         let ly = y + 128.0 + i.to_f64() * 44.0
         g.pen.circle(x + 34.0, ly, 11.0, HUES[[6u64, 0, 2][i]])
         g.pen.say("${i + 1}", x + 34.0, ly + 5.0, 15.0, .Bold, .Centre, 20.0, INK)
         g.pen.para(lines[i], x + 56.0, ly - 2.0, w - 78.0, 15.5, 18.0, INK)
-    }
-    g.pen.say("How Long Is Your Month?", x + 20.0, y + 268.0, 15.0, .Bold, .Left, w - 40.0, DIM)
+    } }
+    let low = y + 136.0 + intro
+    g.pen.say("How Long Is Your Month?", x + 20.0, low, 15.0, .Bold, .Left, w - 40.0, DIM)
     let bw = (w - 56.0) / 3.0
     let sizes: [(str, i64); 3] = [("One Week", 5), ("Two Weeks", 10), ("Four Weeks", 20)]
     for i in 0..3u64 {
         let (name, days) = sizes[i]
-        g.button(x + 20.0 + i.to_f64() * (bw + 8.0), y + 278.0, bw, 56.0, name, "${(days.to_f64() * PER_DAY + 0.5).to_u64()} Sorties", .Begin(days), if i == 1 { .Go } else { .Solid }, true)
+        g.button(x + 20.0 + i.to_f64() * (bw + 8.0), low + 10.0, bw, 56.0, name, "${(days.to_f64() * PER_DAY + 0.5).to_u64()} Sorties", .Begin(days), if i == 1 && !g.view.resume { .Go } else { .Solid }, true)
     }
-    g.pen.para("A game about a fictional F-16 squadron, with shortened times. It is not training or guidance for real aircraft.", x + 20.0, y + 364.0, w - 40.0, 14.0, 18.0, DIM)
+    if g.view.resume {
+        let small = if g.world.stage == Stage.Report { "Month End" } else { "Day ${g.world.day} of ${g.world.days}, ${g.world.flown()} of ${g.world.contract} Sorties" }
+        g.button(x + 20.0, low + 76.0, w - 40.0, 56.0, "Resume", small, .Resume, .Go, true)
+    }
+    g.pen.para("A game about a fictional F-16 squadron, with shortened times. It is not training or guidance for real aircraft.", x + 20.0, low + 96.0 + more, w - 40.0, 14.0, 18.0, DIM)
 }
 
 // ── Planning ────────────────────────────────────────────────────────────────────────────────────
@@ -1002,7 +1013,7 @@ priv fn Game.panel_confirm(mut g: Game, x: f64, y: f64, w: f64, h: f64) {
     let (bx, by, bw) = g.begin_sheet(x, yy, w, hh, "Start a New Month?", "This month will be gone for good", 100.0, true)
     let half = (bw - 8.0) * 0.5
     g.button(bx, by + 24.0, half, 48.0, "Keep This Month", "", .Close, .Solid, true)
-    g.button(bx + half + 8.0, by + 24.0, half, 48.0, "Start Again", "", .NewMonth, .Red, true)
+    g.button(bx + half + 8.0, by + 24.0, half, 48.0, "Start Again", "", if g.view.title { .Restart } else { .NewMonth }, .Red, true)
     g.end_sheet(x, yy, w, hh)
 }
 
