@@ -5,8 +5,9 @@
 A browser game about aircraft maintenance. You are the Lead Production Superintendent of a fictional
 12-jet F-16 squadron. Plan the month, run the flightline, make every takeoff and meet the sortie contract.
 
-The whole game is one file: download [`index.html`](index.html) and open it in a recent browser. There is
-nothing to install. It loads two fonts from Google Fonts and nothing else.
+Play it at <https://khoix.github.io/flight-maintenance/>. On a phone, use **Add to Home Screen** to install it. After
+the first visit it also works offline. Nothing is loaded from other sites. [`index.html`](index.html) still plays on
+its own if you download it, without the game's fonts.
 
 > This is a game, not training or official guidance. Do not add real aircraft, personnel or maintenance data.
 
@@ -61,7 +62,8 @@ Playwright and Chromium.
 blood test --skip-tag slow    # rules and interface
 blood test --tag slow         # whole months played by a simulated player
 node web/play_test.js         # plays index.html in a browser
-node web/images.js            # redraws the plane icon inside web/page.html
+node web/pwa_test.js          # checks installing, offline play and the link preview
+node web/images.js            # redraws the plane icons in icons/
 ```
 
 Change the `.blood` files or `web/page.html`, then rebuild. Do not edit `index.html` by hand.
@@ -75,4 +77,6 @@ Change the `.blood` files or `web/page.html`, then rebuild. Do not edit `index.h
 | `save.blood` | Saving, and the checks a save must pass |
 | `scene.blood`, `hud.blood`, `view.blood`, `pen.blood` | Flightline, panels, input and music, drawing commands |
 | `bridge.blood`, `web/page.html` | The browser side: painting, sound synthesis and storage |
+| `manifest.webmanifest`, `sw.js`, `icons/`, `fonts/` | Installing it as an app and playing offline |
+| `preview.png` | The picture for link previews. If the site moves, change its address in `web/page.html` |
 | `rules_tests.blood`, `week_tests.blood`, `view_tests.blood`, `bot_tests.blood` | Tests |
