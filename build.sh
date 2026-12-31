@@ -1,5 +1,5 @@
 #!/bin/sh
-# Compiles the game and puts it inside the page: index.html is the whole thing, in one file.
+# Compiles the game and puts it inside the page, index.html. Icons, fonts, the manifest and sw.js sit beside it.
 set -eu
 cd "$(dirname "$0")"
 mkdir -p dist

@@ -48,7 +48,7 @@ pub enum Place { Spot, TaxiOut, Ready, Roll, Air, Landing, TaxiIn }
 pub enum Stage { Plan, Brief, Shift, Turnover, Report }
 
 @derive(Copy, Eq, std.Json)
-pub enum Fate { Set, Flying, Flown, Mnd, Weather, Ops }
+pub enum Fate { Set, Flying, Flown, Mnd, Weather, Ops, Abort }
 
 @derive(Copy, Eq, std.Json)
 pub enum Sky { Clear, Cloud, Storm }
@@ -89,6 +89,8 @@ pub struct Tail {
     pub ife: bool = false
     pub flew: bool = false
     pub land_at: f64 = 0.0
+    /// The configuration you want it in when it is not flying, or nothing to follow the schedule.
+    pub goal: Option<Fit> = .None
 }
 
 @derive(Copy, std.Json)
@@ -155,6 +157,8 @@ pub struct Job {
     pub due: u64 = 0
     pub from: f64 = 0.0
     pub held_at: f64 = 0.0
+    /// What a reconfiguration is changing the jet to.
+    pub to: Option<Fit> = .None
 }
 
 /// One sortie on today's schedule.
@@ -175,6 +179,9 @@ pub struct Line {
     pub off_at: f64 = 0.0
     pub spared: bool = false
     pub balled: bool = false
+    /// Its place in the go, and the tail that was scheduled but is down, or -1.
+    pub spot: i64 = 0
+    pub was: i64 = -1
 }
 
 @derive(Copy, std.Json)
@@ -204,6 +211,8 @@ pub struct Due {
     /// The last day some of it was done.
     pub worked: i64 = 0
     pub slipped: bool = false
+    /// The day it was planned for before it was pulled forward to today, or -1.
+    pub was: i64 = -1
     pub done: bool = false
 }
 
@@ -223,7 +232,9 @@ pub struct Tally {
     pub fixed: i64 = 0
     pub quick: i64 = 0
     pub canns: i64 = 0
+    /// Launches that aborted on the ground, and how many of those cost the line.
     pub aborts: i64 = 0
+    pub lost_aborts: i64 = 0
     pub ifes: i64 = 0
     pub due: i64 = 0
     pub kept: i64 = 0
@@ -246,6 +257,8 @@ pub struct World {
     pub contract: i64
     pub plan: Vec<DayPlan>
     pub dues: Vec<Due>
+    /// The flying schedule by tail number.
+    pub books: Vec<Book> = []
     pub tails: Vec<Tail>
     pub people: Vec<Person>
     pub units: Vec<Unit>
@@ -399,7 +412,7 @@ pub fn Sys.label(s: Sys) -> str {
 pub const SYSTEMS: [Sys; 11] = [.Engine, .Radar, .Controls, .Hydraulic, .Leak, .Wheels, .Power, .Cooling, .Seat, .Panel, .Stores]
 
 pub fn Job.label(j: Job) -> str {
-    if j.work == Work.Fix { if j.redball { "Red Ball: ${j.sys.label()}" } else { "Fix: ${j.sys.label()}" } } else { j.work.label() }
+    if j.work == Work.Fix { if j.redball { "Red Ball: ${j.sys.label()}" } else if j.redx { "Fix: ${j.sys.label()}" } else { "Delayed: ${j.sys.label()}" } } else { j.work.label() }
 }
 
 /// 510 as "0830".

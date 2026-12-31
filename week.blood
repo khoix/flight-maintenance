@@ -1,0 +1,198 @@
+/// The weekly flying schedule by tail number, and getting jets ready for the days after today.
+namespace prosuper
+
+/// One tail on one day's schedule. `go` 0 is a spare, and 1 to 3 are the gos.
+@derive(Copy, std.Json)
+pub struct Book { pub day: i64, pub go: i64, pub spot: i64, pub tail: u64 }
+
+/// How many slots a go has. Go 0 is the spares.
+pub fn DayPlan.slots(p: DayPlan, go: i64) -> i64 { match go { 0 => p.spares, 1 => p.a, 2 => p.b, 3 => p.c, _ => 0 } }
+
+/// The configuration a slot flies: the last pair of a go of four or more flies the other mission.
+pub fn DayPlan.fit_at(p: DayPlan, go: i64, spot: i64) -> Fit {
+    let n = p.slots(go)
+    if go > 0 && n >= 4 && spot >= n - 2 { p.other } else { p.fit }
+}
+
+pub fn World.day_plan(w: World, day: i64) -> DayPlan { w.plan[(day - 1).to_u64()] }
+
+pub fn World.booked(w: World, day: i64, go: i64, spot: i64) -> Option<u64> {
+    for b in w.books { if b.day == day && b.go == go && b.spot == spot { return .Some(b.tail) } }
+    .None
+}
+/// Everything a jet is scheduled for that day.
+pub fn World.duties(w: World, tail: u64, day: i64) -> Vec<Book> {
+    let out = [b for b in w.books if b.day == day && b.tail == tail]
+    out.sort_by_key { b => b.go.to_u64() }
+    out
+}
+
+pub fn World.clear_slot(mut w: World, day: i64, go: i64, spot: i64) {
+    if day < w.next_day() { return }
+    w.books.retain { b => b.day != day || b.go != go || b.spot != spot }
+}
+
+/// Puts a jet in a slot, replacing whoever had it. A jet flies once in a go, and a spare flies no lines.
+pub fn World.book(mut w: World, day: i64, go: i64, spot: i64, tail: u64) -> bool {
+    if day < w.next_day() || day > w.days || tail >= FLEET || spot < 0 || spot >= w.day_plan(day).slots(go) || w.docked(tail, day) { return false }
+    w.clear_slot(day, go, spot)
+    w.books.retain { b => b.day != day || b.tail != tail || (go != 0 && b.go != 0 && b.go != go) }
+    w.books.push(Book { day, go, spot, tail })
+    true
+}
+
+/// Drops days that are over and slots the plan no longer has.
+pub fn World.tidy_books(mut w: World) {
+    let keep: Vec<Book> = []
+    for b in w.books { if b.day >= w.day && b.spot < w.day_plan(b.day).slots(b.go) { keep.push(b) } }
+    w.books = keep
+}
+
+/// Slots on a day with no tail, or with one that will be in maintenance.
+pub fn World.open_slots(w: World, day: i64) -> i64 {
+    let n: i64 = 0
+    let p = w.day_plan(day)
+    for go in 0..4i64 { for spot in 0..p.slots(go) {
+        match w.booked(day, go, spot) { .Some(t) => { if w.docked(t, day) { n += 1 } }, .None => { n += 1 } }
+    } }
+    n
+}
+
+/// Fills every empty slot from the next open day. Your own picks stay unless maintenance needs the jet.
+pub fn World.fill_books(mut w: World) {
+    w.tidy_books()
+    let first = w.next_day()
+    let keep: Vec<Book> = []
+    for b in w.books { if b.day < first || !w.docked(b.tail, b.day) { keep.push(b) } }
+    w.books = keep
+    let fits = [t.fit for t in w.tails]
+    let flown: Vec<i64> = [0i64 for _ in 0..FLEET]
+    for day in first..w.days + 1 {
+        let p = w.day_plan(day)
+        if day % 5 == 1 { for t in 0..FLEET { flown[t] = 0 } }
+        for go in [1i64, 2, 3, 0] { for spot in 0..p.slots(go) {
+            let fit = p.fit_at(go, spot)
+            if w.booked(day, go, spot) is .None {
+                let best: Option<u64> = .None
+                let top: i64 = -1000
+                for t in 0..FLEET {
+                    if w.docked(t, day) || (day == first && w.grounded(t)) { continue }
+                    let s: i64 = 0 - flown[t] * 2
+                    let clash = false
+                    for b in w.duties(t, day) {
+                        if go == 0 || b.go == 0 || b.go == go { clash = true }
+                        s += if b.go < go { 14 } else { -12 }
+                    }
+                    if clash { continue }
+                    if fits[t] == fit { s += 30 }
+                    if s > top {
+                        top = s
+                        best = .Some(t)
+                    }
+                }
+                if best is .Some(t) { w.books.push(Book { day, go, spot, tail: t }) }
+            }
+            if w.booked(day, go, spot) is .Some(t) {
+                fits[t] = fit
+                if go > 0 { flown[t] += 1 }
+            }
+        } }
+    }
+}
+
+// ── Looking ahead ───────────────────────────────────────────────────────────────────────────────
+
+/// The first thing a jet is scheduled for, from a given day on.
+pub fn World.next_use(w: World, tail: u64, from: i64) -> Option<Book> {
+    let best: Option<Book> = .None
+    let least: i64 = 99999
+    for b in w.books {
+        let at = b.day * 10 + b.go
+        if b.tail == tail && b.day >= from && at < least {
+            least = at
+            best = .Some(b)
+        }
+    }
+    best
+}
+
+/// What a jet should be set up for next: your own target, or else its next slot on the schedule.
+pub fn World.target(w: World, tail: u64, from: i64) -> Option<Fit> {
+    if w.tails[tail].goal is .Some(f) { return .Some(f) }
+    match w.next_use(tail, from) { .Some(b) => .Some(w.day_plan(b.day).fit_at(b.go, b.spot)), .None => .None }
+}
+
+pub fn World.set_goal(mut w: World, tail: u64, goal: Option<Fit>) {
+    w.tails[tail].goal = goal
+    if w.stage == Stage.Shift { w.refresh(tail) }
+}
+
+/// Is any line still waiting to go? Until then the spares have to stay ready.
+pub fn World.lines_left(w: World) -> bool {
+    for l in w.lines { if l.fate == Fate.Set { return true } }
+    false
+}
+pub fn World.on_call(w: World, tail: u64) -> bool { w.tails[tail].spare && w.lines_left() }
+
+/// Night shift reconfigures a few jets, soonest needed first.
+pub fn World.night_fits(mut w: World) {
+    let planned = false
+    for b in w.books { if b.day == w.day { planned = true } }
+    let p = w.day_plan(w.day)
+    let list: Vec<(u64, u64, Fit)> = []
+    for t in 0..FLEET {
+        if w.docked(t, w.day) { continue }
+        let x = w.tails[t]
+        if w.target(t, w.day) is .Some(f) {
+            let soon: u64 = if w.next_use(t, w.day) is .Some(b) { (b.day * 10 + b.go).to_u64() } else { 9999 }
+            if x.fit != f { list.push((soon, t, f)) }
+        } else if !planned && x.fit != p.fit && x.fit != p.other { list.push((9999, t, p.fit)) }
+    }
+    list.sort_by_key { e => e.0 * 100 + e.1 }
+    let names = ""
+    for i in 0..std.num.min(list.len(), 3) {
+        let (_, t, f) = list[i]
+        w.tails[t].fit = f
+        w.tails[t].armed = false
+        names = if names.is_empty() { "${w.tails[t].num}" } else { "$names, ${w.tails[t].num}" }
+    }
+    if !names.is_empty() { w.night.push("Reconfigured $names") }
+}
+
+// ── Pulling maintenance forward ─────────────────────────────────────────────────────────────────
+
+/// Why a scheduled job cannot start today, or nothing if it can.
+pub fn World.pull_why(w: World, id: u64) -> Option<str> {
+    for d in w.dues {
+        if d.id != id { continue }
+        let t = d.tail
+        if d.done || d.worked == w.day { return .Some("Done for today") }
+        if w.stage != Stage.Shift { return .Some("Start the shift first") }
+        if w.tails[t].dock { return .Some("Already in maintenance") }
+        if w.has_line(t) { return .Some("It has a line today") }
+        if w.on_call(t) { return .Some("It is today's spare") }
+        if w.tails[t].place != Place.Spot || w.has(t, .Recover) { return .Some("Recover it first") }
+        for j in w.jobs { if j.tail == t && j.state != State.Open { return .Some("A crew is on it") } }
+        for k in 1..d.left { if w.duties(t, w.day + k).len() > 0 { return .Some("Scheduled on day ${w.day + k}") } }
+        if w.clock + (Job { id: 0, tail: t, work: d.work, left: 1.0, total: 1.0 }).spec().mins > SHIFT_END { return .Some("Not enough shift left") }
+        return .None
+    }
+    .Some("Nothing to do")
+}
+
+/// Starts a scheduled job today, ahead of its planned day.
+pub fn World.pull(mut w: World, id: u64) -> bool {
+    if w.pull_why(id) is .Some(_) { return false }
+    for i in 0..w.dues.len() {
+        let d = w.dues[i]
+        if d.id != id { continue }
+        w.dues[i].was = d.start
+        w.dues[i].start = w.day
+        w.tails[d.tail].dock = true
+        w.tails[d.tail].released = false
+        w.open_due(w.dues[i])
+        w.refresh(d.tail)
+        return true
+    }
+    false
+}

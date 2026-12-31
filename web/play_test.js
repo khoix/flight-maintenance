@@ -18,11 +18,12 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   await tap(85, 764); w = await world();                      // Draft
   const lines = w.plan.reduce((n, d) => n + d.a + d.b + d.c, 0);
   assert(lines >= 48, 'the draft covers attrition: ' + lines);
+  assert(w.books.length >= lines, 'every line has a tail: ' + w.books.length);
   await tap(290, 764); w = await world(); assert.equal(w.stage, 'Brief');
   await tap(290, 764); w = await world(); assert.equal(w.stage, 'Shift');
 
   // Give three jets to the expediters and check that crews roll.
-  for (const l of w.lines.slice(0, 3)) { await tap(...spot(l.tail)); await wait(500); const n = (await world()).jobs.filter(j => j.tail === l.tail).length; const sheet = Math.min(448, 138 + Math.max(n, 1.5) * 56); await tap(90, 734 - sheet + 92); await p.keyboard.press('Escape'); await wait(300); }
+  for (const l of w.lines.slice(0, 3)) { await tap(...spot(l.tail)); await wait(500); const v = await world(), n = v.jobs.filter(j => j.tail === l.tail).length, owes = v.dues.filter(d => d.tail === l.tail && !d.done).length; const sheet = Math.min(448, 280 + Math.max(n, 1.5) * 56 + owes * 54); await tap(90, 734 - sheet + 92); await p.keyboard.press('Escape'); await wait(300); }
   w = await world();
   assert.equal(w.tails.filter(t => t.flow).length, 3, 'three expediters out');
   assert(w.people.filter(q => q.job).length >= 3, 'crews are out');

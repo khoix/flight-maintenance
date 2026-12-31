@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "Pro Super",
+  "short_name": "Pro Super",
+  "description": "A symphony of small miracles, every day. Run an F-16 flightline, make every takeoff and meet the contract.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#18222b",
+  "theme_color": "#18222b",
+  "categories": ["games"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

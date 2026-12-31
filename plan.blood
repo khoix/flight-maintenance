@@ -13,7 +13,7 @@ pub const PER_DAY: f64 = 8.4
 pub fn World.fresh(seed: u64, days: i64) -> World {
     let w = World {
         seed, days, contract: std.f64.round(days.to_f64() * PER_DAY).to_i64(),
-        plan: [], dues: [], tails: [], people: [], units: [], lines: [], jobs: [], bars: [],
+        plan: [], dues: [], books: [], tails: [], people: [], units: [], lines: [], jobs: [], bars: [],
         month: Tally {}, today: Tally {}, night: [],
     }
     for i in 0..FLEET {
@@ -139,6 +139,7 @@ pub fn World.adjust(mut w: World, day: i64, what: u64, by: i64) {
         _ => { p.spares = std.num.clamp(p.spares + by, 0, 3) }
     }
     w.plan[i] = p
+    w.tidy_books()
 }
 
 /// Moves a scheduled job a day. Before the first day it becomes unplanned.
@@ -191,6 +192,7 @@ pub fn World.draft(mut w: World) {
         w.plan[i] = p
         left = std.num.max(left - p.total(), 0)
     }
+    w.fill_books()
 }
 
 /// What is wrong with the plan, worst first, or nothing.
@@ -205,5 +207,10 @@ pub fn World.plan_worry(w: World) -> Option<str> {
     }
     let short = w.to_schedule() - w.scheduled()
     if short > 0 { return .Some("$short lines short of the contract") }
+    for day in w.next_day()..w.days + 1 {
+        for b in w.books { if b.day == day && w.docked(b.tail, day) { return .Some("Day $day: ${w.tails[b.tail].num} is down for maintenance") } }
+        let open = w.open_slots(day)
+        if open > 0 { return .Some("Day $day: $open without a tail") }
+    }
     .None
 }

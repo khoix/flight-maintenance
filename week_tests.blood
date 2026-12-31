@@ -1,0 +1,230 @@
+/// The weekly schedule by tail, posturing for later days, and how lost lines are counted.
+namespace prosuper
+
+priv fn week(seed: u64) -> World {
+    let w = World.fresh(seed, 10)
+    w.draft()
+    w
+}
+priv fn week_shift(seed: u64) -> World {
+    let w = week(seed)
+    w.open_day()
+    w.start_shift()
+    w
+}
+/// A jet with nothing left to do today.
+priv fn idle(w: World) -> Option<u64> {
+    for t in 0..FLEET { if !w.has_line(t) && !w.tails[t].spare && !w.grounded(t) { return .Some(t) } }
+    .None
+}
+priv fn open_job(w: World, tail: u64, work: Work) -> Option<Job> {
+    for j in w.jobs { if j.tail == tail && j.work == work { return .Some(j) } }
+    .None
+}
+
+test "a draft puts a tail in every slot of the month and never double books" (seed: u64) {
+    let w = week(seed)
+    assert w.sound()
+    for day in 1..w.days + 1 { assert w.open_slots(day) <= 1 }
+}
+
+test "your own tails are on the lines in the morning" {
+    let w = week(2)
+    let .Some(t) = w.booked(1, 1, 0) else { assert false
+        return }
+    let .Some(u) = w.booked(1, 1, 1) else { assert false
+        return }
+    assert w.book(1, 1, 0, u)
+    assert w.booked(1, 1, 1) is .None
+    assert w.book(1, 1, 1, t)
+    w.fill_books()
+    w.open_day()
+    assert w.lines[0].tail == u.to_i64()
+    assert w.lines[1].tail == t.to_i64()
+}
+
+test "a spare flies no lines that day, and a jet in maintenance cannot be booked" {
+    let w = week(3)
+    let .Some(t) = w.booked(2, 1, 0) else { assert false
+        return }
+    w.adjust(2, 3, 3)
+    assert w.book(2, 0, 2, t)
+    assert w.duties(t, 2).len() == 1
+    let d = w.dues[0]
+    if d.start > 0 { assert !w.book(d.start, 1, 0, d.tail) }
+    assert !w.book(1, 1, 9, t)
+}
+
+test "a scheduled tail that is down leaves its line open for you to fill" {
+    let w = week(4)
+    let .Some(t) = w.booked(1, 1, 0) else { assert false
+        return }
+    let _ = w.break_jet(t, .Radar, true)
+    w.open_day()
+    assert w.lines[0].tail == -1
+    assert w.lines[0].was == t.to_i64()
+    let .Some(s) = w.best_for(w.lines[0]) else { assert false
+        return }
+    assert w.swap(w.lines[0].id, s)
+    assert w.booked(1, 1, 0) is .Some(x) && x == s
+    // Going back to the plan keeps the replacement.
+    w.stage = .Plan
+    w.open_day()
+    assert w.lines[0].tail == s.to_i64()
+}
+
+test "fewer lines drop their tails" {
+    let w = week(5)
+    let n = w.day_plan(3).a
+    w.adjust(3, 0, -1)
+    assert w.booked(3, 1, n - 1) is .None
+    assert w.sound()
+}
+
+test "a jet that is not flying can be set up for a later day" {
+    let w = week_shift(6)
+    let .Some(t) = idle(w) else { assert false
+        return }
+    w.books.retain { b => b.tail != t }
+    w.set_goal(t, .None)
+    assert open_job(w, t, .Config) is .None
+    let other = if w.tails[t].fit == Fit.Air { Fit.Ground } else { Fit.Air }
+    w.set_goal(t, .Some(other))
+    let .Some(j) = open_job(w, t, .Config) else { assert false
+        return }
+    w.storm_from = 0.0
+    w.storm_to = 0.0
+    let ev: Vec<Event> = []
+    assert w.send_best(j.id, mut ev)
+    for _ in 0..120 { w.step(1.0, mut ev) }
+    assert w.tails[t].fit == other
+    assert w.sound()
+}
+
+test "the schedule alone asks for the next day's configuration" {
+    let w = week_shift(7)
+    let .Some(t) = idle(w) else { assert false
+        return }
+    w.books.retain { b => b.tail != t }
+    w.books.push(Book { day: 2, go: 1, spot: 0, tail: t })
+    let need = w.day_plan(2).fit_at(1, 0)
+    w.tails[t].fit = if need == Fit.Air { Fit.Clean } else { Fit.Air }
+    w.refresh(t)
+    assert open_job(w, t, .Config) is .Some(_)
+}
+
+test "night shift sets jets up for your schedule and leaves your posture alone" {
+    let w = week_shift(8)
+    for t in 0..FLEET {
+        w.tails[t].goal = .Some(w.tails[t].fit)
+    }
+    let fits = [t.fit for t in w.tails]
+    w.stage = .Turnover
+    w.run_night()
+    for t in 0..FLEET { assert w.tails[t].fit == fits[t] }
+}
+
+/// Gives an idle jet a wash planned for day 8 and pulls it to today.
+priv fn pulled(seed: u64) -> (World, u64, u64) {
+    let w = week_shift(seed)
+    let t = idle(w) ?? 0
+    let id = w.take_id()
+    w.dues.push(Due { id, tail: t, work: .Wash, by: 9, start: 8, left: 1 })
+    assert w.pull(id)
+    assert w.tails[t].dock
+    assert !w.pull(id)
+    (w, t, w.dues.len() - 1)
+}
+
+test "maintenance pulled forward is done today and counts" {
+    let (w, t, i) = pulled(9)
+    let .Some(j) = open_job(w, t, .Wash) else { assert false
+        return }
+    let ev: Vec<Event> = []
+    assert w.send_best(j.id, mut ev)
+    let .Some(k) = w.job_index(j.id) else { return }
+    w.jobs[k].snag = .Clear
+    for _ in 0..240 { w.step(1.0, mut ev) }
+    assert w.dues[i].done
+    assert !w.tails[t].dock
+    assert w.sound()
+}
+
+test "an unfinished pull goes back to its planned day" {
+    let (w, _, i) = pulled(9)
+    w.stage = .Turnover
+    w.run_night()
+    assert w.dues[i].start == 8
+    assert !w.dues[i].slipped
+}
+
+test "changing the day of a jet's own schedule cannot double book it" (seed: u64) {
+    let w = week(seed)
+    for n in 0..300u64 {
+        let r = w.roll(100000)
+        let _ = w.book((r % 10).to_i64() + 1, (r / 10 % 4).to_i64(), (r / 40 % 6).to_i64(), r / 240 % FLEET)
+        if n % 20 == 0 { w.adjust((r % 10).to_i64() + 1, r % 4, if r % 3 == 0 { 1 } else { -1 }) }
+    }
+    assert w.sound()
+    w.fill_books()
+    assert w.sound()
+}
+
+test "a jet with a line cannot be pulled into maintenance" {
+    let w = week_shift(10)
+    let t = w.lines[0].tail.to_u64()
+    let id = w.take_id()
+    w.dues.push(Due { id, tail: t, work: .Wash, by: 9, start: 8, left: 1 })
+    assert !w.pull(id)
+}
+
+/// Runs the first line past its window with the launch started or not.
+priv fn miss(launching: bool) -> World {
+    let w = week_shift(11)
+    let t = w.lines[0].tail.to_u64()
+    for i in 0..w.lines.len() { w.lines[i].doom = .Set }
+    w.storm_from = 0.0
+    w.storm_to = 0.0
+    w.away_at = 0.0
+    w.tails[t].looked = true
+    w.tails[t].serviced = true
+    w.tails[t].fuelled = true
+    w.tails[t].armed = true
+    w.tails[t].oil = true
+    w.tails[t].fit = w.lines[0].fit
+    w.tails[t].released = launching
+    w.refresh(t)
+    w.clock = w.lines[0].at - 40.0
+    let ev: Vec<Event> = []
+    if launching {
+        let .Some(j) = open_job(w, t, .Launch) else { assert false
+            return w }
+        let .Some(i) = w.job_index(j.id) else { return w }
+        w.jobs[i].snag = .RedBall
+        w.jobs[i].snag_at = 0.5
+        assert w.send_best(j.id, mut ev)
+    }
+    for _ in 0..90 { w.step(1.0, mut ev) }
+    w
+}
+
+test "missing the window in the launch sequence is a ground abort, not an MND" {
+    let w = miss(true)
+    assert w.lines[0].fate == Fate.Abort
+    assert w.today.lost_aborts == 1
+    assert w.today.aborts == 1
+    let bad = Tally { lines: 10, flown: 9, lost_aborts: 1 }
+    assert bad.fse() == 90.0
+    assert bad.mnd == 0
+}
+
+test "never having a good jet for the line is still an MND" {
+    let w = miss(false)
+    assert w.lines[0].fate == Fate.Mnd
+    assert w.today.lost_aborts == 0
+}
+
+test "a spare that makes it on time keeps the abort out of FSE" {
+    let t = Tally { lines: 10, flown: 10, aborts: 1 }
+    assert t.fse() == 100.0
+}

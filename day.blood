@@ -11,6 +11,7 @@ pub fn World.open_day(mut w: World) {
     w.stage = .Brief
     w.clock = SHIFT_START
     w.today = Tally {}
+    w.tidy_books()
     w.lines.clear()
     w.bars.clear()
     w.home = false
@@ -46,13 +47,13 @@ pub fn World.open_day(mut w: World) {
     for g in 0..3u64 {
         let n = gos[g]
         for k in 0..n {
-            let fit = if n >= 4 && k >= n - 2 { p.other } else { p.fit }
+            let fit = p.fit_at(g.to_i64() + 1, k)
             let id = w.take_id()
             let mins = w.between(62.0, 84.0)
             let r = w.roll(1000)
             let wx: u64 = match p.sky { .Clear => 12, .Cloud => 90, .Storm => 40 }
             let doom = if r < wx { Fate.Weather } else if r < wx + 18 { Fate.Ops } else { Fate.Set }
-            w.lines.push(Line { id, go: g.to_i64() + 1, sign: sign + g * 3 + (k / 4).to_u64(), ship: k % 4 + 1, at: GO_AT[g] + (k / 2).to_f64() * 10.0, mins, fit, doom })
+            w.lines.push(Line { id, go: g.to_i64() + 1, sign: sign + g * 3 + (k / 4).to_u64(), ship: k % 4 + 1, at: GO_AT[g] + (k / 2).to_f64() * 10.0, mins, fit, doom, spot: k })
         }
     }
     w.fill_lines()
@@ -68,31 +69,55 @@ pub fn World.suits(w: World, tail: u64, line: Line) -> bool {
     true
 }
 
-/// Puts a jet on every empty line, favouring the right configuration and rested jets.
+/// The best jet for a line, favouring the right configuration, today's spares and rested jets.
+pub fn World.best_for(w: World, l: Line) -> Option<u64> {
+    let best: Option<u64> = .None
+    let top: i64 = -1000
+    for t in 0..FLEET {
+        if l.tail == t.to_i64() || !w.suits(t, l) { continue }
+        let s: i64 = 0
+        if w.tails[t].fit == l.fit { s += 30 }
+        if w.tails[t].looked { s += 6 }
+        if w.tails[t].spare { s += 10 }
+        // A later go turns the jets that flew the earlier one, which leaves the rest as spares.
+        for o in w.lines { if o.tail == t.to_i64() { s += if o.go < l.go { 14 } else { -12 } } }
+        if s > top {
+            top = s
+            best = .Some(t)
+        }
+    }
+    best
+}
+
+/// Puts the scheduled tail on each line. A tail that is down leaves its line open for you to fill.
+/// Only lines you never gave a tail are filled for you.
 pub fn World.fill_lines(mut w: World) {
     for i in 0..w.lines.len() {
         let l = w.lines[i]
-        if l.tail >= 0 || l.fate != Fate.Set { continue }
-        let best: i64 = -1
-        let top: i64 = -1000
-        for t in 0..FLEET {
-            if !w.suits(t, l) { continue }
-            let s: i64 = 0
-            if w.tails[t].fit == l.fit { s += 30 }
-            if w.tails[t].looked { s += 6 }
-            // A later go turns the jets that flew the earlier one, which leaves the rest as spares.
-            for o in w.lines { if o.tail == t.to_i64() { s += if o.go < l.go { 14 } else { -12 } } }
-            if s > top {
-                top = s
-                best = t.to_i64()
-            }
+        if w.booked(w.day, l.go, l.spot) is .Some(t) {
+            if w.suits(t, l) { w.lines[i].tail = t.to_i64() } else { w.lines[i].was = t.to_i64() }
         }
-        w.lines[i].tail = best
     }
+    for i in 0..w.lines.len() {
+        let l = w.lines[i]
+        if l.tail >= 0 || l.was >= 0 || l.fate != Fate.Set { continue }
+        w.lines[i].tail = match w.best_for(l) { .Some(t) => t.to_i64(), .None => -1 }
+    }
+    w.mark_spares()
+}
+
+/// Marks today's spares: the scheduled ones that are good, and others for slots with no tail.
+pub fn World.mark_spares(mut w: World) {
     // Spares: jets with no line, in the main mission's configuration if possible.
     let p = w.plan[(w.day - 1).to_u64()]
     let need = p.spares
     for t in 0..FLEET { w.tails[t].spare = false }
+    for spot in 0..p.spares {
+        if w.booked(w.day, 0, spot) is .Some(t) {
+            need -= 1
+            if !w.tails[t].dock && !w.grounded(t) && !w.has_line(t) { w.tails[t].spare = true }
+        }
+    }
     for pass in 0..2u64 {
         for t in 0..FLEET {
             if need <= 0 || w.tails[t].spare || w.tails[t].dock || w.grounded(t) || w.has_line(t) { continue }
@@ -121,7 +146,7 @@ pub fn World.line_of(w: World, tail: u64) -> Option<Line> {
 /// What the jet should be configured for: its line, or the main mission if it is a spare.
 pub fn World.wanted_fit(w: World, tail: u64) -> Option<Fit> {
     if w.line_of(tail) is .Some(l) { return .Some(l.fit) }
-    if w.tails[tail].spare { return .Some(w.plan[(w.day - 1).to_u64()].fit) }
+    if w.on_call(tail) { return .Some(w.plan[(w.day - 1).to_u64()].fit) }
     .None
 }
 
@@ -131,16 +156,20 @@ pub fn World.start_shift(mut w: World) {
     for i in 0..w.dues.len() {
         let d = w.dues[i]
         if d.done || d.start == 0 || w.day < d.start || w.day >= d.start + d.left { continue }
-        let j = w.make(d.tail, d.work, .Engine)
-        j.due = d.id
-        if w.chance(0.14) {
-            j.snag = .Hand
-            j.snag_at = 0.5
-            j.want_shop = if d.work == Work.Phase { .Electric } else { .Crew }
-        }
-        w.jobs.push(j)
+        w.open_due(d)
     }
     for t in 0..FLEET { w.refresh(t) }
+}
+
+pub fn World.open_due(mut w: World, d: Due) {
+    let j = w.make(d.tail, d.work, .Engine)
+    j.due = d.id
+    if w.chance(0.14) {
+        j.snag = .Hand
+        j.snag_at = 0.5
+        j.want_shop = if d.work == Work.Phase { .Electric } else { .Crew }
+    }
+    w.jobs.push(j)
 }
 
 // ── The work a jet needs ────────────────────────────────────────────────────────────────────────
@@ -169,7 +198,11 @@ pub fn World.needed(w: World, tail: u64) -> Vec<Work> {
     let t = w.tails[tail]
     if t.dock || t.place != Place.Spot || w.has(tail, .Recover) { return out }
     if !t.oil { out.push(.Oil) }
-    let .Some(fit) = w.wanted_fit(tail) else { return out }
+    let .Some(fit) = w.wanted_fit(tail) else {
+        // Done for today: get it ready for its next day.
+        if w.target(tail, w.day + 1) is .Some(next) { if t.fit != next { out.push(.Config) } }
+        return out
+    }
     if !t.looked { out.push(if t.warm { Work.Thruflight } else { Work.Preflight }) }
     if !t.serviced { out.push(.Service) }
     if !t.fuelled { out.push(.Refuel) }
@@ -183,9 +216,12 @@ pub fn World.needed(w: World, tail: u64) -> Vec<Work> {
 pub fn World.refresh(mut w: World, tail: u64) {
     let need = w.needed(tail)
     w.jobs.retain { j => j.tail != tail || j.state != State.Open || !standard(j.work) || need.contains(j.work) }
+    let to = match w.wanted_fit(tail) { .Some(f) => Option<Fit>.Some(f), .None => w.target(tail, w.day + 1) }
+    for i in 0..w.jobs.len() { if w.jobs[i].tail == tail && w.jobs[i].work == Work.Config && w.jobs[i].state == State.Open { w.jobs[i].to = to } }
     for k in need {
         if w.has(tail, k) { continue }
         let j = w.make(tail, k, .Engine)
+        if k == Work.Config { j.to = to }
         let r = w.roll(100)
         match k {
             .Preflight | .Thruflight => {
@@ -567,6 +603,12 @@ pub fn World.swap(mut w: World, line: u64, tail: u64) -> bool {
         w.refresh(old)
     }
     w.lines[li].tail = tail.to_i64()
+    w.lines[li].was = -1
+    // Before the shift starts this is still the plan, so the schedule changes too.
+    if w.stage == Stage.Brief {
+        let _ = w.book(w.day, l.go, l.spot, tail)
+        w.mark_spares()
+    }
     w.tails[tail].spare = false
     w.refresh(tail)
     true
@@ -827,7 +869,7 @@ priv fn World.finish(mut w: World, id: u64, mut ev: Vec<Event>) {
         .Refuel => { w.tails[t].fuelled = true }
         .Load => { w.tails[t].armed = true }
         .Config => {
-            if w.wanted_fit(t) is .Some(fit) { w.tails[t].fit = fit }
+            if j.to is .Some(fit) { w.tails[t].fit = fit } else if w.wanted_fit(t) is .Some(fit) { w.tails[t].fit = fit }
             w.tails[t].armed = false
         }
         .Oil => {
@@ -912,7 +954,7 @@ priv fn World.fly(mut w: World, dt: f64, mut ev: Vec<Event>) {
         if l.tail >= 0 { for j in w.jobs { if j.tail == l.tail.to_u64() && j.work == Work.Launch && j.state == State.Working { close = true } } }
         if w.clock > l.at + GIVE_UP + (if close { 15.0 } else { 0.0 }) {
             let hit = w.storm_to > l.at - 45.0 && w.storm_from < l.at + GIVE_UP && w.storm_from > 0.0
-            w.lose(i, if hit { .Weather } else { .Mnd }, mut ev)
+            w.lose(i, if hit { .Weather } else { w.blame(l) }, mut ev)
         }
     }
     for t in 0..FLEET {
@@ -944,9 +986,32 @@ priv fn World.go(mut w: World, t: u64, place: Place) {
     w.tails[t].t = 0.0
 }
 
+/// Is a crew launching this jet now?
+pub fn World.launching(w: World, tail: i64) -> bool {
+    for j in w.jobs { if j.tail.to_i64() == tail && j.work == Work.Launch && j.state != State.Open { return true } }
+    false
+}
+
+/// Why a line that ran out of time is lost. Once the launch has started it is a ground abort. An MND
+/// means there was no good jet to put on the line.
+pub fn World.blame(w: World, l: Line) -> Fate { if l.spared || w.launching(l.tail) { .Abort } else { .Mnd } }
+
+priv fn World.charge(mut w: World, l: Line, why: Fate) {
+    match why {
+        .Weather => { w.today.weather += 1 }
+        .Ops => { w.today.ops += 1 }
+        .Abort => {
+            w.today.lost_aborts += 1
+            // Stepping to a spare has already logged the first jet's abort.
+            if w.launching(l.tail) || !l.spared { w.today.aborts += 1 }
+        }
+        _ => { w.today.mnd += 1 }
+    }
+}
+
 priv fn World.lose(mut w: World, i: u64, why: Fate, mut ev: Vec<Event>) {
     w.lines[i].fate = why
-    match why { .Weather => { w.today.weather += 1 }, .Ops => { w.today.ops += 1 }, _ => { w.today.mnd += 1 } }
+    w.charge(w.lines[i], why)
     let l = w.lines[i]
     if l.tail >= 0 {
         let t = l.tail.to_u64()
@@ -966,7 +1031,14 @@ priv fn World.lose(mut w: World, i: u64, why: Fate, mut ev: Vec<Event>) {
         }
         w.refresh(t)
     }
+    w.stand_down()
     ev.push(.Lost(l.id))
+}
+
+/// Once the last line has gone, the spares can be set up for another day.
+priv fn World.stand_down(mut w: World) {
+    if w.lines_left() { return }
+    for t in 0..FLEET { if w.tails[t].spare { w.refresh(t) } }
 }
 
 priv fn World.take_off(mut w: World, t: u64, l: Line, mut ev: Vec<Event>) {
@@ -977,6 +1049,8 @@ priv fn World.take_off(mut w: World, t: u64, l: Line, mut ev: Vec<Event>) {
     w.lines[i].off_at = w.clock
     w.today.flown += 1
     if late { w.today.late += 1 }
+    if w.tails[t].goal is .Some(f) { if f == l.fit { w.tails[t].goal = .None } }
+    w.stand_down()
     let ife = w.chance(0.018 + w.tails[t].risk * 0.5)
     w.tails[t].ife = ife
     w.tails[t].flew = true
@@ -993,7 +1067,7 @@ priv fn World.touch_down(mut w: World, t: u64, mut ev: Vec<Event>) {
     if w.line_of(t) is .Some(l) { if w.line_index(l.id) is .Some(i) { w.lines[i].fate = .Flown } }
     let ife = w.tails[t].ife
     let r = w.roll(1000).to_f64() / 1000.0
-    let bad = 0.095 + w.tails[t].risk
+    let bad = 0.095 + w.tails[t].risk + w.delayed(t).to_f64() * 0.03
     let code: i64 = if ife || r < bad { 3 } else if r < bad + 0.13 { 2 } else { 1 }
     w.tails[t].code = code
     w.tails[t].risk = w.tails[t].risk * 0.3
@@ -1001,6 +1075,13 @@ priv fn World.touch_down(mut w: World, t: u64, mut ev: Vec<Event>) {
     let sys = w.pick_sys()
     if code > 1 { w.break_jet(t, sys, code == 3) }
     ev.push(.Landed { tail: t, code, ife, sys })
+}
+
+/// Minor discrepancies a jet is carrying. It can fly with them, but is a little likelier to break.
+pub fn World.delayed(w: World, tail: u64) -> i64 {
+    let n: i64 = 0
+    for j in w.jobs { if j.tail == tail && j.work == Work.Fix && !j.redx && !j.redball { n += 1 } }
+    n
 }
 
 priv fn World.shut_down(mut w: World, t: u64) {
@@ -1043,8 +1124,9 @@ pub fn World.run_night(mut w: World) {
     if w.stage != Stage.Turnover { return }
     w.night.clear()
     for i in 0..w.lines.len() { if w.lines[i].fate == Fate.Set {
-        w.lines[i].fate = .Mnd
-        w.today.mnd += 1
+        let why = w.blame(w.lines[i])
+        w.lines[i].fate = why
+        w.charge(w.lines[i], why)
     } }
     w.today.lines = w.lines.len().to_i64()
     for i in 0..w.dues.len() {
@@ -1052,6 +1134,11 @@ pub fn World.run_night(mut w: World) {
         if d.worked == w.day {
             w.today.due += 1
             w.today.kept += 1
+            w.dues[i].was = -1
+        } else if !d.done && d.was >= 0 {
+            // Pulled forward and not finished: it goes back to its planned day.
+            w.dues[i].start = if d.was == 0 { 0 } else { std.num.max(d.was, w.day + 1) }
+            w.dues[i].was = -1
         } else if !d.done && d.start > 0 && d.start <= w.day {
             w.today.due += 1
             w.dues[i].start = w.day + 1
@@ -1061,12 +1148,12 @@ pub fn World.run_night(mut w: World) {
     }
     for id in [j.id for j in w.jobs] { w.let_go(id) }
     w.jobs.retain { j => j.work == Work.Fix }
-    // Priority jets first, then whichever repair is shortest.
+    // Priority jets first, then Red Xs before delayed discrepancies, then whichever is shortest.
     let budget = NIGHT_WORK
     let tomorrow = 360.0
     for pass in 0..2u64 {
         let ids = [j.id for j in w.jobs if w.tails[j.tail].first == (pass == 0)]
-        ids.sort_by_key { id => match w.job_index(id) { .Some(i) => (w.jobs[i].left * 10.0).to_u64(), .None => 0 } }
+        ids.sort_by_key { id => match w.job_index(id) { .Some(i) => (w.jobs[i].left * 10.0).to_u64() + (if w.jobs[i].redx { 0 } else { 100000 }), .None => 0 } }
         for id in ids {
             let .Some(i) = w.job_index(id) else { continue }
             let j = w.jobs[i]
@@ -1113,8 +1200,6 @@ pub fn World.run_night(mut w: World) {
         w.clock = tomorrow
         return
     }
-    let p = w.plan[(w.day - 1).to_u64()]
-    let turns: i64 = 3
     for i in 0..w.people.len() { w.people[i].tired = w.people[i].tired * 0.25 }
     for t in 0..FLEET {
         w.tails[t].fuelled = true
@@ -1125,12 +1210,8 @@ pub fn World.run_night(mut w: World) {
         w.tails[t].released = false
         w.go(t, .Spot)
         if w.tails[t].good_to < w.day { w.tails[t].looked = false }
-        if turns > 0 && !w.docked(t, w.day) && w.tails[t].fit != p.fit && w.tails[t].fit != p.other {
-            w.tails[t].fit = p.fit
-            w.tails[t].armed = false
-            turns -= 1
-        }
     }
+    w.night_fits()
     w.open_day()
 }
 
@@ -1140,7 +1221,7 @@ priv fn World.close_books(mut w: World) {
     w.month = Tally {
         lines: a.lines + b.lines, flown: a.flown + b.flown, late: a.late + b.late, mnd: a.mnd + b.mnd,
         weather: a.weather + b.weather, ops: a.ops + b.ops, breaks: a.breaks + b.breaks, fixed: a.fixed + b.fixed,
-        quick: a.quick + b.quick, canns: a.canns + b.canns, aborts: a.aborts + b.aborts, ifes: a.ifes + b.ifes,
+        quick: a.quick + b.quick, canns: a.canns + b.canns, aborts: a.aborts + b.aborts, lost_aborts: a.lost_aborts + b.lost_aborts, ifes: a.ifes + b.ifes,
         due: a.due + b.due, kept: a.kept + b.kept, up: a.up + b.up, seen: a.seen + b.seen,
         miracles: a.miracles + b.miracles, shortcuts: a.shortcuts + b.shortcuts,
     }
@@ -1152,7 +1233,7 @@ priv fn share(a: f64, b: f64) -> f64 { if b <= 0.0 { 100.0 } else { std.f64.clam
 /// Mission capable rate.
 pub fn Tally.mc(t: Tally) -> f64 { share(t.up, t.seen) }
 /// Flying scheduling effectiveness: weather and aircrew cancellations are not maintenance's.
-pub fn Tally.fse(t: Tally) -> f64 { share((t.lines - t.mnd - t.late - t.weather - t.ops).to_f64(), (t.lines - t.weather - t.ops).to_f64()) }
+pub fn Tally.fse(t: Tally) -> f64 { share((t.lines - t.mnd - t.lost_aborts - t.late - t.weather - t.ops).to_f64(), (t.lines - t.weather - t.ops).to_f64()) }
 /// Eight-hour fix rate.
 pub fn Tally.fix(t: Tally) -> f64 { share(t.quick.to_f64(), t.breaks.to_f64()) }
 /// Maintenance scheduling effectiveness.

@@ -20,7 +20,7 @@ pub fn manage(mut w: World, every: u64, mut ev: Vec<Event>) {
         let t = l.tail.to_u64()
         if w.grounded(t) && w.clock > l.at - 100.0 { if w.spare_for(l) is .Some(s) { let _ = w.swap(l.id, s) } }
     }
-    for l in [l for l in w.lines if l.fate == Fate.Set && l.tail < 0] { if w.spare_for(l) is .Some(s) { let _ = w.swap(l.id, s) } }
+    for l in [l for l in w.lines if l.fate == Fate.Set && l.tail < 0] { if w.best_for(l) is .Some(s) { let _ = w.swap(l.id, s) } }
     // Soonest takeoff first, then everything else.
     let order: Vec<u64> = []
     for l in w.lines { if l.fate == Fate.Set && l.tail >= 0 && !order.contains(l.tail.to_u64()) { order.push(l.tail.to_u64()) } }
@@ -34,6 +34,8 @@ pub fn manage(mut w: World, every: u64, mut ev: Vec<Event>) {
 pub fn World.play_day(mut w: World, every: u64) -> Vec<Event> {
     let all: Vec<Event> = []
     if w.stage == Stage.Plan { w.open_day() }
+    // The morning brief: put the suggested jet on each line whose own is down.
+    for l in [l for l in w.lines if l.tail < 0] { if w.best_for(l) is .Some(s) { let _ = w.swap(l.id, s) } }
     w.start_shift()
     let m: u64 = 0
     while w.stage == Stage.Shift && m < 900 {
@@ -68,6 +70,6 @@ test "a steady player can meet the contract" (seed: u64) {
         let m = w.month
         // Luck may cost a month, but never more than a tenth of it.
         assert m.flown * 10 >= w.contract * 9
-        let _ = dbg("BOT s$seed e$every d$days $first [$worry] flown ${m.flown}/${w.contract} mnd ${m.mnd} late ${m.late} wx ${m.weather} ops ${m.ops} brk ${m.breaks} quick ${m.quick} ife ${m.ifes} cann ${m.canns} abort ${m.aborts} mir ${m.miracles} mc ${m.mc().to_u64()} fse ${m.fse().to_u64()} fix ${m.fix().to_u64()} mse ${m.mse().to_u64()} | $line")
+        let _ = dbg("BOT s$seed e$every d$days $first [$worry] flown ${m.flown}/${w.contract} mnd ${m.mnd} late ${m.late} wx ${m.weather} ops ${m.ops} brk ${m.breaks} quick ${m.quick} ife ${m.ifes} cann ${m.canns} abort ${m.aborts}/${m.lost_aborts} mir ${m.miracles} mc ${m.mc().to_u64()} fse ${m.fse().to_u64()} fix ${m.fix().to_u64()} mse ${m.mse().to_u64()} | $line")
     }
 }
