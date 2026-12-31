@@ -3,7 +3,7 @@ namespace prosuper
 
 const ROW: f64 = 36.0
 const HEAD: f64 = 34.0
-pub const GRID_TALL: f64 = HEAD + 12.0 * ROW + 26.0
+pub const GRID_TALL: f64 = HEAD + 12.0 * ROW + 66.0
 
 priv fn fit_ink(f: Fit) -> u32 { match f { .Ground => 0x3f6b3fff, .Air => 0x1c6797ff, .Clean => 0x5a5a50ff } }
 pub fn go_name(go: i64) -> str { match go { 0 => "Spare", 1 => "First Go", 2 => "Second Go", _ => "Third Go" } }
@@ -11,7 +11,9 @@ pub fn go_name(go: i64) -> str { match go { 0 => "Spare", 1 => "First Go", 2 => 
 /// Jets down the side, the week's five days across. Tap a square to schedule that jet that day.
 pub fn Game.paint_week(mut g: Game, x: f64, y: f64, w: f64, day: i64) {
     let from = (day - 1) / 5 * 5 + 1
-    let side = 46.0
+    let side = 68.0
+    g.pen.say("Jet", x, y + 13.0, 14.0, .Bold, .Left, side, INK)
+    g.pen.say("Setup Now", x, y + 28.0, 13.0, .Body, .Left, side - 4.0, DIM)
     let cw = (w - side) / 5.0
     for k in 0..5i64 {
         let d = from + k
@@ -25,7 +27,11 @@ pub fn Game.paint_week(mut g: Game, x: f64, y: f64, w: f64, day: i64) {
     }
     for t in 0..FLEET {
         let ry = y + HEAD + t.to_f64() * ROW
-        g.pen.say("${g.num(t)}", x, ry + 23.0, 17.0, .Display, .Left, side - 4.0, if g.world.grounded(t) { REDX } else { INK })
+        let down = g.world.grounded(t)
+        let fit = g.world.tails[t].fit
+        g.pen.say("${g.num(t)}", x, ry + 17.0, 17.0, .Display, .Left, side - 4.0, if down { REDX } else { INK })
+        g.pen.say(fit.short(), x, ry + 31.0, 12.5, .Bold, .Left, 32.0, fit_ink(fit))
+        if down { g.pen.say(if g.world.tails[t].dock { "Mx" } else { "Down" }, x + side - 4.0, ry + 31.0, 12.5, .Bold, .Right, 32.0, REDX) }
         for k in 0..5i64 {
             let d = from + k
             if d > g.world.days { continue }
@@ -42,10 +48,18 @@ pub fn Game.paint_week(mut g: Game, x: f64, y: f64, w: f64, day: i64) {
             }
             if docked { text = "Mx" }
             if !text.is_empty() { g.pen.say(text, cx + cw * 0.5, ry + 23.0, 15.0, .Bold, .Centre, cw - 6.0, if past { DIM } else { CREAM }) }
+            if !past && !docked && g.world.must_change(t, d) {
+                g.pen.circle(cx + cw - 5.5, ry + 5.5, 4.6, CREAM)
+                g.pen.circle(cx + cw - 5.5, ry + 5.5, 3.4, AMBER)
+            }
             if !past && !docked { g.pen.hit(cx, ry, cw, ROW, .Show(Panel.Duty { day: d, tail: t })) }
         }
     }
-    g.pen.say("Numbers are gos. Green is A/G, blue is A/A, grey is clean", x, y + HEAD + 12.0 * ROW + 16.0, 13.5, .Body, .Left, w, DIM)
+    let foot = y + HEAD + 12.0 * ROW
+    g.pen.say("1 and 2 are gos. Green is A/G, blue is A/A, grey is clean", x, foot + 16.0, 13.5, .Body, .Left, w, DIM)
+    g.pen.circle(x + 5.0, foot + 31.5, 4.5, AMBER)
+    g.pen.say("Must be reconfigured first", x + 16.0, foot + 36.0, 13.5, .Body, .Left, w - 16.0, DIM)
+    g.pen.say("Red number: broken, overdue or in maintenance now", x, foot + 56.0, 13.5, .Body, .Left, w, DIM)
 }
 
 pub fn Game.panel_week(mut g: Game, x: f64, y: f64, w: f64, h: f64) {

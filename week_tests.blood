@@ -228,3 +228,23 @@ test "a spare that makes it on time keeps the abort out of FSE" {
     let t = Tally { lines: 10, flown: 10, aborts: 1 }
     assert t.fse() == 100.0
 }
+
+test "the schedule marks only the days a jet has to be reconfigured for" {
+    let w = World.fresh(12, 10)
+    for d in 0..5u64 { w.plan[d] = DayPlan { a: 1, b: 1, spares: 0, fit: if d == 2 { Fit.Air } else { Fit.Ground }, other: .Ground } }
+    let t: u64 = 0
+    w.dues.clear()
+    w.tails[t].fit = .Ground
+    for day in [1i64, 3, 4] { assert w.book(day, 1, 0, t) }
+    assert w.book(4, 2, 0, t)
+    assert !w.must_change(t, 1)
+    assert !w.must_change(t, 2)
+    assert w.must_change(t, 3)
+    assert w.must_change(t, 4)
+    assert !w.must_change(t, 5)
+    // As it stands now decides the first day, and your own target counts as done.
+    w.tails[t].fit = .Clean
+    assert w.must_change(t, 1)
+    w.set_goal(t, .Some(Fit.Ground))
+    assert !w.must_change(t, 1)
+}
