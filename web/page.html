@@ -40,7 +40,7 @@ claude-share{position:fixed;bottom:12px;left:12px;--claude-color:#fbf5e6;--claud
 </style>
 </head>
 <body>
-<canvas id="view" tabindex="0" role="application" aria-label="Pro Super. Keys: Space changes speed, S shows the score, C opens the radio, R shows people and gear, arrows scroll, Escape closes."></canvas>
+<canvas id="view" tabindex="0" role="application" aria-label="Pro Super. Press Enter to begin. Keys: Space changes speed, S shows the score, C opens the radio, R shows people and gear, arrows scroll, Escape closes."></canvas>
 <claude-share></claude-share>
 <div id="say" aria-live="polite"></div>
 <p id="fail" hidden>Pro Super could not start in this browser. It needs WebAssembly with SIMD, which recent browsers have.</p>
@@ -52,7 +52,7 @@ claude-share{position:fixed;bottom:12px;left:12px;--claude-color:#fbf5e6;--claud
 const KEY = 'pro-super-save-1';
 const canvas = document.getElementById('view'), ctx = canvas.getContext('2d');
 const say = document.getElementById('say'), utf8 = new TextDecoder();
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const calm = matchMedia('(prefers-reduced-motion: reduce)'), touch = matchMedia('(hover: none) and (pointer: coarse)');
 const FACES = ['500 SZpx Barlow,system-ui,sans-serif', '700 SZpx Barlow,system-ui,sans-serif', '400 SZpx "Black Ops One",Impact,sans-serif'];
 const ALIGN = ['left', 'center', 'right'];
 const OPS_MAX = 200000, TEXT_MAX = 1 << 16;
@@ -153,21 +153,41 @@ function play(id) {
 // The background music. Each file is one loop with half a second of itself on both ends, so the join never lands on
 // the silence that MP3 adds. It skips the compressor, which would undo a change of volume.
 const TRACKS = { 1: ['music/shift.mp3', 56.824], 2: ['music/calm.mp3', 59.382] }, MUSIC_LOUD = .45;
-let playing = 0, level = 1, band = null, retry = 0;
+let playing = 0, level = 1, band = null, retry = 0, tune = { track: 0 };
+const files = {};
+// Fetching starts as soon as the page opens. A failed one is forgotten, so it can be tried again.
+function file(track) {
+  return files[track] ??= fetch(TRACKS[track][0], { priority: 'low' }).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+    .catch(e => { delete files[track]; throw e; });
+}
+// Unpacks a track. This needs no tap, so the first one is ready before the music may play. Only one is kept: they are big.
+function unpack(track) {
+  if (tune.track === track) return tune.sound;
+  const me = tune = { track, sound: file(track).then(bytes => (audio || new OfflineAudioContext(2, 1, 48000)).decodeAudioData(bytes.slice(0))) };
+  me.sound.catch(() => { if (tune === me) tune = { track: 0 }; });
+  return me.sound;
+}
 function music(track, loud) {
   // Opened as a downloaded file there is no music: browsers do not let a file load others.
-  if (!audio || location.protocol === 'file:' || (!track && !playing)) return;
+  if (location.protocol === 'file:' || (!track && !playing)) return;
+  if (!audio) {
+    // Nobody has tapped yet, so get ready. The game never waits for this.
+    if (track && performance.now() >= retry) {
+      retry = performance.now() + 15000;
+      unpack(track).then(() => Promise.all(Object.keys(TRACKS).map(file))).catch(() => {});
+    }
+    return;
+  }
   if (track !== playing && performance.now() >= retry) {
     if (band) { band.gain.gain.setTargetAtTime(0, audio.currentTime, .25); band.src?.stop(audio.currentTime + 1.5); }
     playing = track; band = null; level = loud;
-    if (track) start_band(band = { gain: audio.createGain(), src: null }, ...TRACKS[track]);
+    if (track) start_band(band = { gain: audio.createGain(), src: null }, track);
   }
   if (band && loud !== level) { level = loud; band.gain.gain.setTargetAtTime(loud * MUSIC_LOUD, audio.currentTime, .12); }
 }
-async function start_band(me, file, length) {
+async function start_band(me, track) {
   try {
-    const got = await fetch(file); if (!got.ok) throw new Error(got.status);
-    const buffer = await audio.decodeAudioData(await got.arrayBuffer());
+    const length = TRACKS[track][1], buffer = await unpack(track);
     if (band !== me) return;
     const src = me.src = audio.createBufferSource();
     src.buffer = buffer; src.loop = true; src.loopStart = .25; src.loopEnd = .25 + length;
@@ -182,7 +202,7 @@ async function start_band(me, file, length) {
 function wake() { try { if (!audio) {
   // Lets an iPhone play it with the ring switch on silent.
   if (navigator.audioSession) navigator.audioSession.type = 'playback';
-  audio = new AudioContext(); out = audio.createDynamicsCompressor(); out.connect(audio.destination);
+  retry = 0; audio = new AudioContext(); out = audio.createDynamicsCompressor(); out.connect(audio.destination);
   hiss = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
   const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 } if (audio.state !== 'running') audio.resume().catch(() => {}); } catch {} }
@@ -192,7 +212,7 @@ function saveText() {
   let room = 1 << 16;
   for (;;) {
     const at = api.blood_alloc(room, 16) >>> 0;
-    if (!at) return '';
+    if (!at) return null;
     const n = api.ps_save(game, at, room) >>> 0;
     const text = n <= room ? utf8.decode(new Uint8Array(api.memory.buffer, at, n)) : null;
     api.blood_free(at, room);
@@ -200,7 +220,7 @@ function saveText() {
     room = n;
   }
 }
-function store() { if (!game) return; try { localStorage.setItem(KEY, saveText()); } catch {} }
+function store() { if (!game) return; const text = saveText(); if (text !== null) try { localStorage.setItem(KEY, text); } catch {} }
 
 function open(text) {
   api = new WebAssembly.Instance(module, {}).exports;
@@ -219,7 +239,7 @@ function resize() {
   if (!w || !h || !game) return;
   scale = Math.min(devicePixelRatio || 1, 2);
   canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
-  api.ps_size(game, w, h, calm.matches ? 1 : 0);
+  api.ps_size(game, w, h, calm.matches ? 1 : 0, touch.matches ? 1 : 0);
 }
 
 function frame(now) {
@@ -241,7 +261,7 @@ function mend(e) {
   console.error(e);
   canvas.dataset.error = String(e);
   game = 0;
-  if (++faults <= 5) try { open(readSave()); return; } catch (again) { console.error(again); game = 0; }
+  if (++faults <= 5) try { open(readSave()); send(5, 0, 0, 13); return; } catch (again) { console.error(again); game = 0; }
   document.getElementById('fail').hidden = false;
 }
 
@@ -267,7 +287,7 @@ canvas.addEventListener('pointerup', lift(2));
 canvas.addEventListener('pointercancel', lift(3));
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('wheel', e => { e.preventDefault(); send(4, e.clientX, e.clientY, e.deltaY * (e.deltaMode ? 30 : 1)); }, { passive: false });
-const KEYS = { ArrowUp: 3, ArrowDown: 4, r: 8, c: 9, ' ': 10, Escape: 11, s: 12 };
+const KEYS = { ArrowUp: 3, ArrowDown: 4, r: 8, c: 9, ' ': 10, Escape: 11, s: 12, Enter: 13 };
 addEventListener('keydown', e => {
   const code = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if (!code || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -287,7 +307,7 @@ async function start(kept) {
 }
 // Lets the hosting page carry the month over when it swaps in a new version.
 const hot = window.claude?.hot;
-hot?.snapshot?.(() => ({ save: game ? saveText() : readSave() }));
+hot?.snapshot?.(() => ({ save: (game && saveText()) ?? readSave() }));
 if (hot?.ready) hot.ready(start); else start(hot?.data ?? {});
 // Opened from a web address, keep a copy for playing offline.
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(e => console.warn('No offline copy', e));

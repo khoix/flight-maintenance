@@ -26,6 +26,9 @@ test "every screen and panel stays on the screen" {
         g.resize(size.0, size.1)
         g.frame(0.016)
         fits(g)
+        g.act(.Continue)
+        g.frame(0.016)
+        fits(g)
         g.act(.Begin(20))
         g.frame(0.016)
         fits(g)
@@ -116,6 +119,8 @@ test "the shift has its own music, menus turn it down, and the sound setting sto
     let g = Game.start(5, "")
     g.resize(390.0, 800.0)
     assert heard(mut g) == (2.0, 1.0)
+    g.act(.Continue)
+    assert heard(mut g) == (2.0, 1.0)
     g.act(.Begin(10))
     g.act(.Draft)
     g.act(.Publish)
@@ -178,6 +183,28 @@ test "one tap closes the rules" {
     assert g.view.panel == Panel.Closed
 }
 
+test "the opening screen says tap or click, keeps the clock still, and any tap or key goes on" {
+    for text in ["", at_work(3).world.save()] {
+        for touch in [true, false] {
+            let g = Game.start(3, text)
+            g.view.touch = touch
+            g.view.speed = 1
+            let at = g.world.clock
+            for _ in 0..20 { g.frame(0.1) }
+            fits(g)
+            assert g.world.clock == at
+            let words = g.pen.text.to_str() ?? ""
+            assert words.contains(if touch { "Tap to Continue" } else { "Click to Continue" })
+            if touch {
+                g.press(200.0, 300.0)
+                g.release(200.0, 300.0)
+            } else { g.key(13) }
+            assert !g.view.splash
+            assert g.view.title == text.is_empty()
+        }
+    }
+}
+
 test "a broken save starts a new month" {
     for text in ["", "{", "null", "{\"version\":1}", "[1,2,3]"] {
         let g = Game.start(1, text)
@@ -191,6 +218,7 @@ test "a saved shift opens stopped, where it was left" {
     for _ in 0..200 { g.frame(0.1) }
     let text = g.world.save()
     let back = Game.start(1, text)
+    back.act(.Continue)
     assert !back.view.title
     assert back.view.speed == 0
     for _ in 0..20 { back.frame(0.1) }

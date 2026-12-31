@@ -34,7 +34,7 @@ const size = f => { const b = fs.readFileSync(path.join(root, f)); return b.read
 
   // Offline: the server is gone, the game and its fonts are not.
   server.closeAllConnections(); server.close(); await ctx.setOffline(true); await p.reload(); await p.waitForTimeout(700);
-  await p.mouse.click(85, 764); await p.waitForTimeout(200);  // Draft it for me
+  for (const [x, y] of [[195, 400], [75, 507], [85, 764]]) { await p.mouse.click(x, y); await p.waitForTimeout(200); }  // Continue, One Week, Draft It for Me
   const books = await p.evaluate(() => { dispatchEvent(new Event('pagehide')); return JSON.parse(localStorage['pro-super-save-1']).books.length; });
   assert(books > 0, 'plays offline');
   assert(await p.evaluate(async () => (await document.fonts.load('700 16px Barlow')).length && (await document.fonts.load('400 16px "Black Ops One"')).length), 'fonts offline');

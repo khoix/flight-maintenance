@@ -11,9 +11,10 @@ pub fn ps_new(seed: u64, save: [u8]) -> u64 {
 pub fn ps_drop(h: u64) { std.hot.box_drop<Game>(h) }
 
 @export("ps_size")
-pub fn ps_size(h: u64, w: f64, tall: f64, calm: u32) {
+pub fn ps_size(h: u64, w: f64, tall: f64, calm: u32, touch: u32) {
     let g = std.hot.box_take<Game>(h)
     g.view.calm = calm != 0
+    g.view.touch = touch != 0
     g.resize(w, tall)
     std.hot.box_put(h, move g)
 }
@@ -58,11 +59,11 @@ pub fn ps_input(h: u64, kind: u32, x: f64, y: f64, by: f64) {
     std.hot.box_put(h, move g)
 }
 
-/// Writes the save and answers its length in bytes. A buffer that is too small gets nothing.
+/// Writes the save and answers its length in bytes. There is none until a month length is chosen. A buffer that is too small gets nothing.
 @export("ps_save")
 pub fn ps_save(h: u64, mut out: [u8]) -> u32 {
     let g = std.hot.box_take<Game>(h)
-    let text = g.world.save()
+    let text = if g.view.title { "" } else { g.world.save() }
     let bytes = std.bytes.of_str(text)
     if bytes.len() <= out.len() { for i in 0..bytes.len() { out[i] = bytes[i] } }
     std.hot.box_put(h, move g)
