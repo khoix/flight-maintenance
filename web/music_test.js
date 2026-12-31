@@ -2,7 +2,8 @@
 // Run: ./build.sh && node web/music_test.js  (needs Playwright and Chromium)
 const { chromium } = require('playwright'), fs = require('fs'), http = require('http'), path = require('path'), assert = require('assert');
 const root = path.join(__dirname, '..');
-const server = http.createServer((q, r) => { const f = path.join(root, q.url === '/' ? 'index.html' : q.url.split('?')[0]); if (!f.startsWith(root) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : f.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' }); r.end(fs.readFileSync(f)); });
+let hold = false;
+const server = http.createServer((q, r) => { if (hold && q.url.endsWith('.mp3')) return; const f = path.join(root, q.url === '/' ? 'index.html' : q.url.split('?')[0]); if (!f.startsWith(root) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : f.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' }); r.end(fs.readFileSync(f)); });
 (async () => {
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   const url = `http://127.0.0.1:${server.address().port}/`, browser = await chromium.launch(), p = await browser.newPage({ viewport: { width: 390, height: 800 } }), errors = [];
@@ -13,6 +14,12 @@ const server = http.createServer((q, r) => { const f = path.join(root, q.url ===
   const tap = async (x, y) => { await p.mouse.click(x, y); await p.waitForTimeout(250); };
   // The music's own gain: the one fed by the latest long loop.
   const now = () => p.evaluate(() => { const l = loops.filter(s => s.buffer?.duration > 30).pop(); return { length: l && l.loopEnd - l.loopStart, count: loops.filter(s => s.buffer?.duration > 30).length, gain: Math.max(0, ...gains.filter(g => g.gain.value > .05 && g.gain.value < .5).map(g => g.gain.value)), state: ctx.state }; });
+  // Both files load before anybody taps, nothing plays yet, and the tap that opens the game starts the music.
+  await p.waitForTimeout(1500);
+  const asked = await p.evaluate(() => [performance.getEntriesByType('resource').filter(r => r.name.endsWith('.mp3')).length, typeof window.ctx]);
+  assert.deepEqual(asked, [2, 'undefined'], 'loaded ahead, silent until a tap');
+  await tap(195, 400); await p.waitForTimeout(300); assert.equal((await now()).count, 1, 'the first tap starts it at once');
+  assert.equal(await p.evaluate(() => { dispatchEvent(new Event('pagehide')); return localStorage['pro-super-save-1']; }), '', 'no month is saved before one is chosen');
   await tap(75, 507); await p.waitForTimeout(2500);
   let m = await now(); assert(Math.abs(m.length - 59.382) < .001, 'calm music while planning'); assert(Math.abs(m.gain - .45) < .02, 'full volume: ' + m.gain);
   await tap(85, 764); await tap(290, 764); await tap(290, 764); await p.waitForTimeout(3000);
@@ -36,5 +43,5 @@ const server = http.createServer((q, r) => { const f = path.join(root, q.url ===
   await p.evaluate(() => { Object.defineProperty(document, 'hidden', { value: false, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }); await p.waitForTimeout(300);
   assert.equal((await now()).state, 'running'); assert.deepEqual(errors, []);
   console.log('ok: music plays', JSON.stringify(joins));
-  await browser.close(); server.close();
+  await browser.close(); server.closeAllConnections(); server.close();
 })().catch(e => { console.error(e.message); process.exit(1); });

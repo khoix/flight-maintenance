@@ -10,7 +10,7 @@ pub fn Game.paint(mut g: Game) {
     g.pen.music(track, level)
     g.view.scroll_max = 0.0
     g.pen.rect(0.0, 0.0, g.view.w, g.view.h, INK)
-    if g.view.title { g.page_title() } else {
+    if g.view.splash { g.page_splash() } else if g.view.title { g.page_title() } else {
         match g.world.stage {
             .Plan => { g.page_plan() }
             .Brief => { g.page_brief() }
@@ -124,7 +124,8 @@ priv fn Game.paint_notes(mut g: Game, x: f64, y: f64, w: f64) {
 
 // ── Title ───────────────────────────────────────────────────────────────────────────────────────
 
-priv fn Game.page_title(mut g: Game) {
+/// The flightline with a jet taking off now and then, behind the opening screens.
+priv fn Game.backdrop(mut g: Game) {
     let (vw, vh) = (g.view.w, g.view.h)
     let r = Ramp.fit(0.0, 0.0, vw, vh)
     draw_ground(mut g.pen, r, g.world)
@@ -137,6 +138,28 @@ priv fn Game.page_title(mut g: Game) {
         let k = std.f64.max(roll - 0.6, 0.0)
         draw_jet(mut g.pen, g.world.tails[0], vw * 0.05 + vw * 1.15 * roll * roll, r.runway() - k * 60.0, r.size() * (1.0 + k * 0.7), 1.5708, k * 2.5, 0.9)
     }
+}
+
+/// The first thing anybody sees. A tap anywhere goes on.
+priv fn Game.page_splash(mut g: Game) {
+    let (vw, vh) = (g.view.w, g.view.h)
+    g.backdrop()
+    g.pen.rect(0.0, 0.0, vw, vh, 0x101820b8)
+    let big = std.f64.min(std.f64.min(vw * 0.155, vh * 0.2), 104.0)
+    let x = vw * 0.5
+    let y = vh * 0.44
+    g.pen.say("Pro Super", x, y, big, .Display, .Centre, vw - 32.0, CREAM)
+    let bar = std.f64.min(big * 5.2, vw - 40.0)
+    g.pen.rect(x - bar * 0.5, y + big * 0.28, bar, std.f64.max(big * 0.05, 3.0), 0xe0392bff)
+    g.pen.say("A symphony of small miracles, every day", x, y + big * 0.28 + 34.0, std.f64.clamp(big * 0.3, 17.0, 26.0), .Bold, .Centre, vw - 40.0, CREAM)
+    let beat = if g.view.calm { 1.0 } else { 0.72 + 0.28 * std.f64.sin(g.view.clock * 3.2) }
+    g.pen.say(if g.view.touch { "Tap to Continue" } else { "Click to Continue" }, x, vh * 0.8, 24.0, .Bold, .Centre, vw - 40.0, fade(BELT, beat))
+    g.pen.hit(0.0, 0.0, vw, vh, .Continue)
+}
+
+priv fn Game.page_title(mut g: Game) {
+    let (vw, vh) = (g.view.w, g.view.h)
+    g.backdrop()
     g.pen.rect(0.0, 0.0, vw, vh, 0x101c3c80)
     let w = std.f64.min(vw - 28.0, 430.0)
     let h = 432.0

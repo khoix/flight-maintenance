@@ -7,6 +7,7 @@ pub enum Panel { Closed, Jet { tail: u64 }, Crew { job: u64 }, Radio, People, Me
 @derive(Copy, Eq)
 pub enum Act {
     Nothing,
+    Continue,
     Begin { days: i64 },
     Show { panel: Panel },
     Close,
@@ -53,6 +54,10 @@ pub struct View {
     pub h: f64 = 800.0
     pub clock: f64 = 0.0
     pub calm: bool = false
+    /// Played with a finger, so words say tap and not click.
+    pub touch: bool = false
+    /// The opening screen, until the first tap. That tap is what lets a browser play music.
+    pub splash: bool = true
     /// 0 plays music and effects, 1 effects only, 2 nothing.
     pub quiet: u64 = 0
     pub speed: i64 = 1
@@ -124,6 +129,10 @@ pub fn Game.resize(mut g: Game, w: f64, h: f64) {
 pub fn Game.frame(mut g: Game, dt: f64) {
     let real = std.f64.clamp(dt, 0.0, 0.1)
     g.view.clock += real
+    if g.view.splash {
+        g.paint()
+        return
+    }
     if g.world.stage == Stage.Shift && !g.view.title && g.view.pace() > 0 {
         let ev: Vec<Event> = []
         let rate = match g.view.speed { 1 => 1.4, _ => 5.5 }
@@ -326,6 +335,10 @@ pub fn Game.wheel(mut g: Game, by: f64) { g.view.scroll = std.f64.clamp(g.view.s
 
 /// Keys the page passes on.
 pub fn Game.key(mut g: Game, code: u32) {
+    if g.view.splash {
+        g.act(.Continue)
+        return
+    }
     if g.view.title { return }
     let shift = g.world.stage == Stage.Shift
     match code {
@@ -350,8 +363,10 @@ pub fn Game.act(mut g: Game, act: Act) {
     let sound: u64 = 1
     match act {
         .Nothing => { return }
+        .Continue => { g.view.splash = false }
         .Begin(days) => {
             if days != g.world.days || g.world.stage != Stage.Plan { g.world = World.fresh(g.world.seed, days) }
+            g.view.splash = false
             g.view.title = false
             g.view.chosen_day = 1
             g.view.scroll = 0.0

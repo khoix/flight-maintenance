@@ -13,7 +13,8 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   const world = () => p.evaluate(() => { dispatchEvent(new Event('pagehide')); return JSON.parse(localStorage['pro-super-save-1']); });
   const spot = t => [(t % 4 + .46) * 97.5, 112 + 622 * .275 + (Math.floor(t / 4) + .44) * 622 * .58 / 3];
 
-  await wait(700); await tap(75, 507);                        // One week
+  await wait(700); await tap(195, 400);                       // Click to Continue
+  await tap(75, 507);                        // One week
   let w = await world(); assert.equal(w.days, 5); assert.equal(w.contract, 42);
   await tap(85, 764); w = await world();                      // Draft
   const lines = w.plan.reduce((n, d) => n + d.a + d.b + d.c, 0);
@@ -34,7 +35,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   await p.keyboard.press('s'); await wait(300); await shot('score'); await p.keyboard.press('s');
 
   // Reload: the shift comes back stopped at the same minute.
-  await p.reload(); await wait(700); const back = await world();
+  await p.reload(); await wait(700); await tap(195, 400); const back = await world();
   assert(Math.abs(back.clock - (await world()).clock) < .01, 'stopped after a reload'); assert(back.clock >= later.clock);
   await p.setViewportSize({ width: 844, height: 390 }); await wait(300); await shot('sideways');
   await p.setViewportSize({ width: 390, height: 800 }); await wait(300);
@@ -45,8 +46,8 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   console.log('median frame', ms.toFixed(1), 'ms; numbers per frame', await p.evaluate(() => document.querySelector('canvas').dataset.numbers));
 
   // A new month asks first, then really starts again.
-  await tap(351, 764); await wait(150); await tap(195, 700); await shot('confirm'); await tap(290, 670); await wait(200);
-  w = await world(); assert.equal(w.stage, 'Plan', 'a new month'); assert.equal(w.day, 1); await shot('again');
+  await tap(351, 764); await wait(150); await tap(195, 700); await shot('confirm'); await tap(290, 670); await wait(200); await shot('title');
+  await tap(75, 507); w = await world(); assert.equal(w.stage, 'Plan', 'a new month'); assert.equal(w.day, 1); await shot('again');
   assert.deepEqual(errors, []);
   assert.equal(await p.evaluate(() => document.querySelector('canvas').dataset.error), undefined);
   console.log('ok: played the page');

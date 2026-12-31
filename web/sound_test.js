@@ -15,7 +15,7 @@ const { chromium, devices } = require('playwright'), path = require('path'), ass
   });
   await p.goto('file://' + path.join(__dirname, '../index.html')); await p.waitForTimeout(600);
   const state = () => p.evaluate(() => [window.heard?.state, window.heard?.peak, navigator.audioSession.type]);
-  await p.touchscreen.tap(195, 20); await p.waitForTimeout(400);
+  await p.touchscreen.tap(195, 300); await p.waitForTimeout(400);  // Tap to Continue
   assert.equal((await state())[0], 'running', 'one tap turns sound on');
   assert.equal((await state())[2], 'playback', 'the silent switch does not mute it');
   await p.evaluate(() => { heard.held = true; heard.why = 'interrupted'; });
