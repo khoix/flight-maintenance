@@ -1,4 +1,4 @@
-// Listens to the page: each track starts, menus turn it down to 40%, the loop has no gap, and hiding the game stops it.
+// Listens to the page: each track starts, menus turn it down to 25%, the loop has no gap, and hiding the game stops it.
 // Run: ./build.sh && node web/music_test.js  (needs Playwright and Chromium)
 const { chromium } = require('playwright'), fs = require('fs'), http = require('http'), path = require('path'), assert = require('assert');
 const root = path.join(__dirname, '..');
@@ -12,15 +12,15 @@ const server = http.createServer((q, r) => { const f = path.join(root, q.url ===
   await p.goto(url); await p.waitForTimeout(500);
   const tap = async (x, y) => { await p.mouse.click(x, y); await p.waitForTimeout(250); };
   // The music's own gain: the one fed by the latest long loop.
-  const now = () => p.evaluate(() => { const l = loops.filter(s => s.buffer?.duration > 30).pop(); return { length: l && l.loopEnd - l.loopStart, count: loops.filter(s => s.buffer?.duration > 30).length, gain: Math.max(0, ...gains.filter(g => g.gain.value > .1 && g.gain.value < .5).map(g => g.gain.value)), state: ctx.state }; });
+  const now = () => p.evaluate(() => { const l = loops.filter(s => s.buffer?.duration > 30).pop(); return { length: l && l.loopEnd - l.loopStart, count: loops.filter(s => s.buffer?.duration > 30).length, gain: Math.max(0, ...gains.filter(g => g.gain.value > .05 && g.gain.value < .5).map(g => g.gain.value)), state: ctx.state }; });
   await tap(75, 507); await p.waitForTimeout(2500);
   let m = await now(); assert(Math.abs(m.length - 59.382) < .001, 'calm music while planning'); assert(Math.abs(m.gain - .45) < .02, 'full volume: ' + m.gain);
   await tap(85, 764); await tap(290, 764); await tap(290, 764); await p.waitForTimeout(3000);
   m = await now(); assert.equal(m.count, 2); assert(Math.abs(m.length - 56.824) < .001, 'the shift track'); assert(Math.abs(m.gain - .45) < .02);
-  await tap(351, 764); await p.waitForTimeout(1200); m = await now(); assert(Math.abs(m.gain - .18) < .01, '40% under the menu: ' + m.gain);
+  await tap(351, 764); await p.waitForTimeout(1200); m = await now(); assert(Math.abs(m.gain - .1125) < .01, '25% under the menu: ' + m.gain);
   await p.keyboard.press('Escape'); await p.waitForTimeout(1200); m = await now(); assert(Math.abs(m.gain - .45) < .02, 'back up again: ' + m.gain);
   for (const key of ['c', 'r', 's']) {  // Radio, people, score
-    await p.keyboard.press(key); await p.waitForTimeout(900); m = await now(); assert(Math.abs(m.gain - .18) < .02, '40% for ' + key + ': ' + m.gain);
+    await p.keyboard.press(key); await p.waitForTimeout(900); m = await now(); assert(Math.abs(m.gain - .1125) < .01, '25% for ' + key + ': ' + m.gain);
     await p.keyboard.press(key === 's' ? 's' : 'Escape'); await p.waitForTimeout(900); m = await now(); assert(Math.abs(m.gain - .45) < .02, 'back up after ' + key + ': ' + m.gain);
   }
   // The join: no silence there, and no jump bigger than the music makes by itself.
