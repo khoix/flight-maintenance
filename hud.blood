@@ -8,6 +8,7 @@ pub fn Game.paint(mut g: Game) {
     g.pen.clear()
     let (track, level) = g.music()
     g.pen.music(track, level)
+    g.pen.mix(g.view.mix)
     g.view.scroll_max = 0.0
     g.pen.rect(0.0, 0.0, g.view.w, g.view.h, INK)
     if g.view.splash { g.page_splash() } else if g.view.title {
@@ -25,7 +26,7 @@ pub fn Game.paint(mut g: Game) {
         if g.world.stage != Stage.Shift { g.paint_notes(10.0, g.view.h - 86.0 - g.view.notes.len().to_f64() * 36.0, std.f64.min(g.view.w - 20.0, 420.0)) }
     }
     g.view.scroll = std.f64.clamp(g.view.scroll, 0.0, std.f64.max(g.view.scroll_max, 0.0))
-    if g.view.quiet < 2 { for s in g.view.sounds { g.pen.sound(s) } }
+    for s in g.view.sounds { g.pen.sound(s) }
     g.view.sounds.clear()
     for s in g.view.spoken { g.pen.announce(s) }
     g.view.spoken.clear()
@@ -699,6 +700,7 @@ priv fn Game.paint_panel_as(mut g: Game, p: Panel, x: f64, y: f64, w: f64, h: f6
         .Rules => { g.panel_rules(x, y, w, h) }
         .ConfirmNew => { g.panel_confirm(x, y, w, h) }
         .Week => { g.panel_week(x, y, w, h) }
+        .Sound => { g.panel_sound(x, y, w, h) }
         .Duty { day, tail } => { g.panel_duty(day, tail, x, y, w, h) }
     }
 }
@@ -999,8 +1001,7 @@ priv fn Game.panel_menu(mut g: Game, x: f64, y: f64, w: f64, h: f64) {
     let by = y0
     g.button(bx, by, bw, 48.0, "Weekly Schedule", "", .Show(Panel.Week), .Quiet, true)
     by += 56.0
-    let sound = match g.view.quiet { 0 => "Music and Effects", 1 => "Effects Only", _ => "Silent" }
-    g.button(bx, by, bw, 48.0, "Sound", sound, .Sound, .Quiet, true)
+    g.button(bx, by, bw, 48.0, "Sound", g.view.mix.summary(), .Show(Panel.Sound), .Quiet, true)
     g.button(bx, by + 56.0, bw, 48.0, "How to Play", "", .Show(Panel.Help), .Quiet, true)
     g.button(bx, by + 112.0, bw, 48.0, "Rules of Engagement", "", .Show(Panel.Rules), .Quiet, true)
     g.button(bx, by + 168.0, bw, 48.0, "New Month", "", .Show(Panel.ConfirmNew), .Red, true)
@@ -1042,7 +1043,7 @@ priv fn Game.panel_help(mut g: Game, x: f64, y: f64, w: f64, h: f64) {
         ("Answer the Radio", "A crew that needs help stops until you answer, and its people and gear stay tied up."),
         ("Make the Time", "Aircrew show 50 minutes before takeoff. More than 14 minutes late counts against you, and at 30 minutes the line is lost."),
         ("Turn Them", "After landing, recover the jet, get the oil sample to the lab within 75 minutes, inspect, service, fuel and sign again."),
-        ("Sound", "The menu switches between music and effects, effects only, and silent."),
+        ("Sound", "The menu has a volume and a mute for everything, the music and the effects."),
         ("Speed", "Tap the speed button to go from normal to fast to stopped. Hold it to stop at once."),
         ("Keys", "Space changes speed, S shows the score, C opens the radio, R the people, Escape closes."),
     ])

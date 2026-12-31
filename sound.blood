@@ -1,0 +1,86 @@
+/// The sound panel: a volume and a mute for everything, the music and the effects.
+namespace prosuper
+
+/// Volumes from 0 to 100, in the order master, music, effects.
+pub struct Mix { pub level: [i64; 3], pub mute: [bool; 3] }
+
+pub const CHANNELS: [str; 3] = ["Master", "Music", "Effects"]
+
+pub fn Mix.new() -> Mix { Mix { level: [100, 100, 100], mute: [false, false, false] } }
+
+/// How loud a channel is, 0 to 1. Squared, because ears hear half power as only a little quieter.
+priv fn Mix.part(m: Mix, i: u64) -> f64 {
+    let v = m.level[i].to_f64() / 100.0
+    if m.mute[i] { 0.0 } else { v * v }
+}
+pub fn Mix.music(m: Mix) -> f64 { m.part(0) * m.part(1) }
+pub fn Mix.effects(m: Mix) -> f64 { m.part(0) * m.part(2) }
+
+pub fn Mix.set(mut m: Mix, i: u64, level: i64) {
+    m.level[i] = std.num.clamp(level, 0, 100)
+    m.mute[i] = false
+}
+/// Unmuting a channel that was dragged to nothing brings it back to full, or the button would seem broken.
+pub fn Mix.toggle(mut m: Mix, i: u64) {
+    if m.level[i] == 0 { m.set(i, 100) } else { m.mute[i] = !m.mute[i] }
+}
+pub fn Mix.mutes(m: Mix) -> u64 { (if m.mute[0] { 1 } else { 0 }) + (if m.mute[1] { 2 } else { 0 }) + (if m.mute[2] { 4 } else { 0 }) }
+
+/// Puts back what the page remembered. The page is not trusted to have kept it whole.
+pub fn Mix.restore(mut m: Mix, levels: [i64; 3], mutes: u64) {
+    for i in 0..3u64 { m.level[i] = std.num.clamp(levels[i], 0, 100) }
+    m.mute = [mutes % 2 == 1, mutes / 2 % 2 == 1, mutes / 4 % 2 == 1]
+}
+/// One line for the menu button.
+pub fn Mix.summary(m: Mix) -> str {
+    let (a, b) = (m.music(), m.effects())
+    if a == 0.0 && b == 0.0 { "Muted" } else if a == 0.0 { "Effects Only" } else if b == 0.0 { "Music Only" } else { "Music and Effects" }
+}
+
+pub fn Game.panel_sound(mut g: Game, x: f64, y: f64, w: f64, h: f64) {
+    let hh = std.f64.min(h, 316.0)
+    let yy = if g.view.wide() || g.world.stage != Stage.Shift { y } else { y + h - hh }
+    let (bx, y0, bw) = g.begin_sheet(x, yy, w, hh, "Sound", "Remembered on this device", 244.0, true)
+    let button = 84.0
+    let side = 13.0
+    let track = bw - button - 14.0
+    for i in 0..3u64 {
+        let by = y0 + i.to_f64() * 78.0
+        let off = g.view.mix.part(i) == 0.0
+        let level = g.view.mix.level[i]
+        g.pen.say(CHANNELS[i], bx, by + 18.0, 16.5, .Bold, .Left, track * 0.6, INK)
+        g.pen.say(if g.view.mix.mute[i] { "Muted" } else { "$level%" }, bx + track, by + 18.0, 15.5, .Bold, .Right, track * 0.4, if off { REDX } else { DIM })
+        let mid = by + 45.0
+        let span = track - side * 2.0
+        let fill = span * level.to_f64() / 100.0
+        g.pen.round(bx + side, mid - 4.0, span, 8.0, 4.0, 0xd8ccadff)
+        if fill > 1.0 { g.pen.round(bx + side, mid - 4.0, fill, 8.0, 4.0, if off { 0xa89c7eff } else { 0x7f9414ff }) }
+        g.pen.circle(bx + side + fill, mid, side, INK)
+        g.pen.circle(bx + side + fill, mid, side - 4.0, if off { 0xa89c7eff } else { BELT })
+        g.pen.hit(bx, by + 23.0, track, 44.0, .Level(i))
+        g.button(bx + bw - button, by + 22.0, button, 44.0, if off { "Unmute" } else { "Mute" }, "", .Mute(i), if off { .Solid } else { .Quiet }, true)
+    }
+    g.end_sheet(x, yy, w, hh)
+}
+
+/// Starts dragging a volume if that is what is under the finger.
+pub fn Game.grab(mut g: Game, x: f64, y: f64) {
+    g.view.sliding = .None
+    let found: Option<Slider> = .None
+    for h in g.hits { if x >= h.x && y >= h.y && x < h.x + h.w && y < h.y + h.h {
+        found = if h.act is .Level(i) { .Some(Slider { channel: i, x: h.x + 13.0, w: h.w - 26.0 }) } else { .None }
+    } }
+    if found is .Some(_) {
+        g.view.sliding = found
+        g.slide_to(x)
+    }
+}
+/// Sets the held volume from where the finger is, in steps of 5.
+pub fn Game.slide_to(mut g: Game, x: f64) {
+    let .Some(s) = g.view.sliding else { return }
+    let share = std.f64.clamp((x - s.x) / std.f64.max(s.w, 1.0), 0.0, 1.0)
+    g.view.mix.set(s.channel, std.f64.round(share * 20.0).to_i64() * 5)
+}
+
+@derive(Copy)
+pub struct Slider { pub channel: u64, pub x: f64, pub w: f64 }

@@ -38,7 +38,7 @@ test "every screen and panel stays on the screen" {
         fits(g)
         g.act(.StartShift)
         let ids = [j.id for j in g.world.jobs if j.work == Work.Preflight]
-        for panel in [Panel.Closed, .Jet(0), .Crew(ids[0]), .Radio, .People, .Menu, .Help, .Rules, .Swap(g.world.lines[0].id), .ConfirmNew, .Week, .Duty { day: 2, tail: 3 }] {
+        for panel in [Panel.Closed, .Jet(0), .Crew(ids[0]), .Radio, .People, .Menu, .Help, .Rules, .Swap(g.world.lines[0].id), .ConfirmNew, .Week, .Duty { day: 2, tail: 3 }, .Sound] {
             g.view.panel = panel
             g.view.speed = 0
             for _ in 0..3 { g.frame(0.016) }
@@ -141,8 +141,8 @@ test "the shift has its own music, menus turn it down, and the sound setting sto
     g.view.speed = 0
     assert heard(mut g) == (1.0, 0.25)
     g.view.speed = 1
-    g.act(.Sound)
-    assert heard(mut g) == (0.0, 0.0)
+    g.act(.Mute(0))
+    assert heard(mut g) == (1.0, 0.0)
 }
 
 test "the clock stops while the menu is up and carries on at the same speed" {

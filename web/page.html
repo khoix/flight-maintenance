@@ -49,7 +49,7 @@ claude-share{position:fixed;bottom:12px;left:12px;--claude-color:#fbf5e6;--claud
 {
 // The game is a Blood program compiled to WebAssembly. This script only paints the
 // commands it returns, passes on taps and keys, plays its sounds and keeps its save.
-const KEY = 'pro-super-save-1';
+const KEY = 'pro-super-save-1', MIX_KEY = 'pro-super-sound-1';
 const canvas = document.getElementById('view'), ctx = canvas.getContext('2d');
 const say = document.getElementById('say'), utf8 = new TextDecoder();
 const calm = matchMedia('(prefers-reduced-motion: reduce)'), touch = matchMedia('(hover: none) and (pointer: coarse)');
@@ -107,13 +107,14 @@ function paint(o, n, bytes) {
       case 20: play(o[i+1]); i += 2; break;
       case 21: say.textContent = words(o[i+1], o[i+2]); i += 3; break;
       case 22: music(o[i+1], o[i+2]); i += 3; break;
+      case 23: mix(o[i+1], [o[i+2], o[i+3], o[i+4], o[i+5]].join()); i += 6; break;
       default: throw new Error('Unknown drawing command ' + o[i]);
     }
   }
 }
 
 // Sounds: each is a few notes as [pitch, start, length], with a wave shape and a loudness.
-let audio, out, hiss;
+let audio, out, hiss, effects, effectsAt = 1, mixKept = '';
 const SOUNDS = {
   1: ['triangle', .08, [420, 0, .05]],
   2: ['square', .035, [880, 0, .05], [1175, .06, .07]],
@@ -172,18 +173,30 @@ function music(track, loud) {
   if (location.protocol === 'file:' || (!track && !playing)) return;
   if (!audio) {
     // Nobody has tapped yet, so get ready. The game never waits for this.
-    if (track && performance.now() >= retry) {
+    if (track && loud && performance.now() >= retry) {
       retry = performance.now() + 15000;
       unpack(track).then(() => Promise.all(Object.keys(TRACKS).map(file))).catch(() => {});
     }
     return;
   }
+  // Turned right down, a track that is not playing yet is not worth loading.
+  if (!loud && track !== playing) track = 0;
   if (track !== playing && performance.now() >= retry) {
     if (band) { band.gain.gain.setTargetAtTime(0, audio.currentTime, .25); band.src?.stop(audio.currentTime + 1.5); }
     playing = track; band = null; level = loud;
     if (track) start_band(band = { gain: audio.createGain(), src: null }, track);
   }
   if (band && loud !== level) { level = loud; band.gain.gain.setTargetAtTime(loud * MUSIC_LOUD, audio.currentTime, .12); }
+}
+// The effects volume, and all the settings as text to remember.
+function mix(loud, text) {
+  if (loud !== effectsAt) { effectsAt = loud; effects?.gain.setTargetAtTime(loud, audio.currentTime, .03); }
+  if (text !== mixKept) { mixKept = text; try { localStorage.setItem(MIX_KEY, text); } catch {} }
+}
+function restore_mix() {
+  let text = null; try { text = localStorage.getItem(MIX_KEY); } catch {}
+  const n = (text || '').split(',').map(Number);
+  if (n.length === 4 && n.every(v => Number.isInteger(v) && v >= 0 && v <= 100)) api.ps_mix(game, ...n);
 }
 async function start_band(me, track) {
   try {
@@ -202,7 +215,8 @@ async function start_band(me, track) {
 function wake() { try { if (!audio) {
   // Lets an iPhone play it with the ring switch on silent.
   if (navigator.audioSession) navigator.audioSession.type = 'playback';
-  retry = 0; audio = new AudioContext(); out = audio.createDynamicsCompressor(); out.connect(audio.destination);
+  retry = 0; audio = new AudioContext(); out = audio.createDynamicsCompressor(); 
+  effects = audio.createGain(); effects.gain.value = effectsAt; out.connect(effects).connect(audio.destination);
   hiss = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
   const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 } if (audio.state !== 'running') audio.resume().catch(() => {}); } catch {} }
@@ -231,6 +245,7 @@ function open(text) {
   if (save.length) new Uint8Array(api.memory.buffer, at, save.length).set(save);
   game = api.ps_new(BigInt(Math.floor(Math.random() * 2 ** 48)), at, save.length);
   if (at) api.blood_free(at, save.length);
+  restore_mix();
   resize();
 }
 
