@@ -147,7 +147,7 @@ test "the shift has its own music, menus turn it down, and the sound setting sto
 
 test "the clock stops while the menu is up and carries on at the same speed" {
     let g = at_work(5)
-    g.act(.Speed)
+    g.act(.Fast)
     assert g.view.speed == 2
     for p in [Panel.Menu, .Help, .Rules, .ConfirmNew, .Week, .Duty { day: 2, tail: 3 }] {
         g.view.panel = p
@@ -183,7 +183,7 @@ test "one tap closes the rules" {
     assert g.view.panel == Panel.Closed
 }
 
-test "holding the speed button stops the clock from any speed, and letting go does nothing more" {
+test "the speed button starts and stops with a tap, runs fast when held, and stops with the next tap" {
     for speed in [0i64, 1, 2] {
         let g = at_work(4)
         g.view.speed = speed
@@ -195,15 +195,25 @@ test "holding the speed button stops the clock from any speed, and letting go do
         for _ in 0..3 { g.frame(0.1) }
         assert g.view.speed == speed
         for _ in 0..3 { g.frame(0.1) }
-        assert g.view.speed == 0
-        for _ in 0..10 { g.frame(0.1) }
+        assert g.view.speed == 2
         g.release(at.0, at.1)
+        assert g.view.speed == 2
+        for want in [0i64, 1, 0] {
+            g.press(at.0, at.1)
+            g.frame(0.1)
+            g.release(at.0, at.1)
+            assert g.view.speed == want
+        }
+        // The same from the keyboard, and holding works from under the menu.
+        g.key(10)
+        g.key(14)
+        assert g.view.speed == 2
+        g.key(10)
         assert g.view.speed == 0
-        // A quick tap still steps through the speeds.
-        g.press(at.0, at.1)
-        g.frame(0.1)
-        g.release(at.0, at.1)
-        assert g.view.speed == 1
+        g.view.panel = .Menu
+        g.act(.Fast)
+        assert g.view.panel == Panel.Closed
+        assert g.view.speed == 2
     }
 }
 
