@@ -78,6 +78,9 @@ pub struct View {
     pub chosen_day: i64 = 1
     pub scroll: f64 = 0.0
     pub scroll_max: f64 = 0.0
+    /// Where the page behind an open panel is scrolled to, and the panel to go back to.
+    pub under: f64 = 0.0
+    pub back_scroll: f64 = 0.0
     /// How far the flightline is pushed up so an open panel does not cover the chosen jet.
     pub lift: f64 = 0.0
     pub down: bool = false
@@ -216,7 +219,12 @@ pub fn Game.frame(mut g: Game, dt: f64) {
 }
 
 pub fn Game.show(mut g: Game, p: Panel) {
-    if g.view.panel != p { g.view.scroll = 0.0 }
+    if g.view.panel != p {
+        // A page keeps its place while a panel is open over it. The flightline does not scroll.
+        let page = g.world.stage != Stage.Shift
+        if page && g.view.panel == Panel.Closed { g.view.under = g.view.scroll }
+        g.view.scroll = if page && p == Panel.Closed { g.view.under } else { 0.0 }
+    }
     g.view.panel = p
 }
 
@@ -492,6 +500,8 @@ pub fn Game.act(mut g: Game, act: Act) {
         }
         .Show(p) => {
             if g.view.panel == p { g.show(.Closed) } else {
+                let inner = match g.view.panel { .Crew(_) | .Duty { day: _, tail: _ } => true, _ => false }
+                if !inner { g.view.back_scroll = g.view.scroll }
                 if p is .Duty { day, tail: _ } {
                     g.view.back = if g.view.panel is .Duty { day: _, tail: _ } { g.view.back } else { g.view.panel }
                     g.view.chosen_day = day
@@ -504,7 +514,11 @@ pub fn Game.act(mut g: Game, act: Act) {
                 g.show(p)
             }
         }
-        .Close => { g.show(match g.view.panel { .Crew(_) | .Duty { day: _, tail: _ } => g.view.back, _ => Panel.Closed }) }
+        .Close => {
+            let inner = match g.view.panel { .Crew(_) | .Duty { day: _, tail: _ } => true, _ => false }
+            g.show(if inner { g.view.back } else { Panel.Closed })
+            if inner && g.view.back != Panel.Closed { g.view.scroll = g.view.back_scroll }
+        }
         .Pick(t) => { g.show(if g.view.panel == Panel.Jet(t) { Panel.Closed } else { Panel.Jet(t) }) }
         .Send(id) => {
             if g.world.job_index(id) is .Some(i) {
