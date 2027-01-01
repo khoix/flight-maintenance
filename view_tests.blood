@@ -242,6 +242,54 @@ test "takeoffs along the top are centred, swipe, and have arrows only where ther
     }
 }
 
+test "closing a day goes back to where the page was scrolled, and the page behind does not move" {
+    let g = Game.start(5, "")
+    g.resize(390.0, 800.0)
+    g.act(.Begin(10))
+    g.act(.Draft)
+    g.frame(0.016)
+    g.wheel(420.0)
+    g.frame(0.016)
+    assert g.view.scroll == 420.0
+    for h in g.hits.clone() { if h.act is .Show(p) && p is .Duty { day: _, tail: _ } && g.view.panel == Panel.Closed {
+        g.press(h.x + 5.0, h.y + 5.0)
+        g.release(h.x + 5.0, h.y + 5.0)
+    } }
+    assert g.view.panel is .Duty { day: _, tail: _ }
+    for _ in 0..3 { g.frame(0.016) }
+    assert g.view.under == 420.0
+    assert g.view.scroll == 0.0
+    // Booking a slot and moving about in the panel change nothing behind it.
+    g.wheel(30.0)
+    g.act(.Assign { day: 2, go: 1, spot: 0, tail: 3 })
+    g.frame(0.016)
+    g.act(.Close)
+    g.frame(0.016)
+    assert g.view.panel == Panel.Closed
+    assert g.view.scroll == 420.0
+    // The next page starts at its top.
+    g.act(.Publish)
+    g.frame(0.016)
+    assert g.view.scroll == 0.0
+}
+
+test "the weekly schedule keeps its place during a shift too" {
+    let g = at_work(5)
+    g.resize(390.0, 560.0)
+    g.act(.Show(Panel.Week))
+    g.frame(0.016)
+    g.wheel(150.0)
+    g.frame(0.016)
+    let at = g.view.scroll
+    assert at > 100.0
+    g.act(.Show(Panel.Duty { day: 2, tail: 9 }))
+    g.frame(0.016)
+    g.act(.Close)
+    g.frame(0.016)
+    assert g.view.panel == Panel.Week
+    assert g.view.scroll == at
+}
+
 test "one tap closes the rules" {
     let g = at_work(4)
     g.act(.Show(Panel.Menu))
